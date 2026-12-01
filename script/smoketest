@@ -85,7 +85,7 @@ echo "    schedule: ${SCHEDULE_ID}"
 # its id is known before the campaign exists: a UUID5 of the campaign name in
 # the default namespace.
 CAMPAIGN_ID=$(
-    uv run -q --frozen python -I -c \
+    uv run -q --frozen --package lsst-cmservice-models python -I -c \
         'from uuid import uuid5; from lsst.cmservice.models.enums import DEFAULT_NAMESPACE; print(uuid5(DEFAULT_NAMESPACE, "smoketest_trigger"))'
 )
 CAMPAIGN_URL="${CM_ENDPOINT}/v2/campaigns/${CAMPAIGN_ID}"
