@@ -12,6 +12,7 @@ import anyio
 import jmespath
 from confluent_kafka import Message
 from jmespath.exceptions import JMESPathError
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlmodel import col, select
 
@@ -97,13 +98,27 @@ class KafkaDispatcher:
             # method
             for target in context.target:
                 session.expunge(target)
-                trigger = ScheduleTriggerBinding(**target.configuration.get("trigger", {}))
+
                 try:
-                    filter_transform: dict | None = jmespath.search(trigger.protocol, payload)
-                    if filter_transform is None:
+                    trigger = ScheduleTriggerBinding(**target.configuration.get("trigger", {}))
+                except ValidationError:
+                    logger.warning(
+                        "Target schedule could not be parsed as a trigger binding",
+                        key=topic_partition_offset,
+                        schedule=str(target.id),
+                    )
+                    continue
+
+                try:
+                    filter_transform: dict | bool | None = jmespath.search(trigger.protocol, payload)
+                    if filter_transform is None or filter_transform is False:
                         # the "filtering" behavior of the trigger protocol has
                         # not matched this message, so there is no work to do
                         continue
+                    elif filter_transform is True:
+                        # the "filtering" behavior of the trigger protocol has
+                        # matched the message, but there is no transform
+                        filter_transform = {}
                     elif any([value is None for value in filter_transform.values()]):
                         # the "transform" behavior of the trigger protocol has
                         # not matched the payload; we cannot guarantee correct
