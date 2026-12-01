@@ -83,7 +83,7 @@ class KafkaDispatcher:
             matched = (await session.exec(statement)).all()
             # Only a schedule that is not enabled may be triggered; an enabled
             # schedule is reserved for its cron.
-            context.target = [schedule for schedule in matched if not schedule.is_enabled]
+            context.target = []
             for schedule in matched:
                 if schedule.is_enabled:
                     logger.warning(
@@ -91,6 +91,14 @@ class KafkaDispatcher:
                         key=topic_partition_offset,
                         schedule=str(schedule.id),
                     )
+                else:
+                    context.target.append(schedule)
+
+            # Early return for no actionable matches, prevents redundant json
+            # parsing attempt
+            if not context.target:
+                return
+
             payload = json.loads(context.subject.value() or b"null")
 
             # TODO this ought to create a new context for each "target" but the
