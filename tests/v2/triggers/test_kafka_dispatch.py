@@ -414,3 +414,28 @@ async def test_kafka_dispatch_truthy_protocol_result_is_match(
     assert "does not match payload" not in caplog.text
     handler.assert_awaited_once()
     assert handler.call_args.kwargs["trigger"].overrides == {}
+
+
+async def test_kafka_dispatch_unbound_topic_skips_payload(
+    *,
+    mocker: MockerFixture,
+    testdb: DatabaseManager,
+) -> None:
+    """Test that a message on a topic no schedule is bound to is not parsed,
+    so a payload that is not JSON is not a dispatch error.
+    """
+    message = Message(
+        topic=f"unbound-topic-{uuid4().hex[:8]}",
+        partition=0,
+        offset=0,
+        value=b"this is not json",
+    )
+
+    handler = mocker.AsyncMock(return_value=0)
+    dispatcher = kafka.KafkaDispatcher(db_manager=testdb, handler=handler)
+    context = await dispatcher.dispatch(message=message)
+
+    assert context.event.is_set()
+    assert context.error is None
+    assert context.target == []
+    handler.assert_not_awaited()
