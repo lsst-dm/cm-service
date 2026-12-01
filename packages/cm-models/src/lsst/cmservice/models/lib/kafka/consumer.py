@@ -221,21 +221,47 @@ class CMConsumer(Consumer):
         """
         async with stream:
             async for message in stream:
+                _topic = message.topic()
+                _partition = message.partition()
+                _offset = message.offset()
+                if TYPE_CHECKING:
+                    assert _topic is not None
+                    assert _partition is not None
+                    assert _offset is not None
+
                 if self.dispatcher is None:
                     await self.default_handler(message)
                     continue
                 message_context = await self.dispatcher.dispatch(message=message)
-                if message_context.error is not None:
-                    # TODO A mishandled message can be retried or redelivered
-                    # to a DLQ. Until then, the message is committed anyway so
-                    # it cannot become a poison pill that blocks the consumer.
-                    logger.error(
-                        "Consumer failed to dispatch message, committing it anyway",
-                        topic=message.topic(),
-                        partition=message.partition(),
-                        offset=message.offset(),
-                        error=repr(message_context.error),
-                    )
+                match message_context.error:
+                    case None:
+                        pass
+                    case TimeoutError():
+                        logger.error(
+                            "Consumer failed to dispatch message within timeout, committing it anyway",
+                            topic=_topic,
+                            partition=_partition,
+                            offset=_offset,
+                            error=repr(message_context.error),
+                        )
+                        # TODO A timed-out message may have been partially
+                        # processed, as the timeout can expire during any phase
+                        # of the handler. For now we'll commit it and move on
+                        # but as it is different to a mishandled message this
+                        # case should be fleshed out with a rewind function or
+                        # similar.
+                    case _:
+                        # TODO A mishandled message can be retried or delivered
+                        # to a DLQ. Until then, the message is committed anyway
+                        # so it cannot become a poison pill that blocks the
+                        # consumer.
+                        logger.error(
+                            "Consumer failed to dispatch message, committing it anyway",
+                            topic=_topic,
+                            partition=_partition,
+                            offset=_offset,
+                            error=repr(message_context.error),
+                        )
                 self.commit(message=message, asynchronous=True)
 
     async def default_handler(self, message: Message) -> None:

@@ -59,6 +59,8 @@ class KafkaDispatcher:
         try:
             with anyio.fail_after(self.timeout):
                 await self(context)
+        except TimeoutError as e:
+            context.error = e
         except Exception as e:
             context.error = e
         finally:
