@@ -123,12 +123,8 @@ spec:
   bps:
     pipeline_yaml: "${DRP_PIPE_DIR}/pipelines/LSSTCam/DRP.yaml#step2f-recalibrate-global"
     extra_qgraph_options:
-      - >-
-        --dataset-query-constraint
-        preliminary_visit_summary,
-        visit_summary,
-        recalibrated_star_ref_match_astrom_metrics,
-        recalibrated_star_association_metrics
+      - "--dataset-query-constraint preliminary_visit_summary,visit_summary,\
+        recalibrated_star_ref_match_astrom_metrics,recalibrated_star_association_metrics"
       - "-c parameters:sasquatch_dataset_identifier=LSSTCam/DRP"
       - "-c parameters:sasquatch_timestamp_version=explicit_timestamp:${{ sasquatch_timestamp }}"
   groups: null
@@ -580,6 +576,6 @@ spec:
   expressions:
     today: "datetime.now(timezone.utc)"
     sasquatch_timestamp: "datetime.now(timezone.utc).strftime('%Y%m%dT000000Z')"
-    weekly: "'w_2026_46'"
-    ticket: "'DM-56970'"
+    weekly: "'w_20YY_WW'"
+    ticket: "'DM-XXXXX'"
   name_format: "%s"
