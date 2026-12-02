@@ -59,7 +59,7 @@ class ButlerCollectionsSpec(BaseModel):
         description="The *chained* output collection for a step, usually consisting of each step-group's "
         "`run` collection."
         " This is used internally and generally does not need to be configured.",
-        examples=["{campaign_public_output}/{step}_output"],
+        examples=["{campaign_public_output}/{step}/output"],
         json_schema_extra={"readOnly": True},
     )
     step_public_output: str | None = Field(

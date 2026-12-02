@@ -57,7 +57,7 @@ class NodeMixIn(MixIn):
         prefix = self.butler.spec.collections.campaign_public_output
         return {
             "step_input": f"{prefix}/{self.db_model.name}/input",
-            "step_output": f"{prefix}/{self.db_model.name}_output",
+            "step_output": f"{prefix}/{self.db_model.name}/output",
             "step_public_output": f"{prefix}/{self.db_model.name}",
         }
 
