@@ -1057,3 +1057,74 @@ async def test_collect_rejects_without_run_collections(
     assert entry.to_status is StatusEnum.rejected
     assert isinstance(entry.detail.get("reason"), str)
     assert "error" not in entry.detail
+
+
+async def test_collect_inherits_step_prepend_runs_to(
+    test_campaign_groups: str, session: AsyncSession
+) -> None:
+    """Test that a Collect node inherits ``prepend_runs_to`` from its Step.
+
+    The ``butler.collections.prepend_runs_to`` directive may be set on a Step
+    node's own configuration instead of on the Butler manifest. The Step bakes
+    its configuration into the Collect node it creates, so the Collect node's
+    stored configuration carries the directive and its prepare renders the
+    prepend command for the group run collections.
+    """
+    campaign_id = urlparse(url=test_campaign_groups).path.split("/")[-2:][0]
+    prepend_target = "u/kane/CollectionAudit"
+
+    # Prepare the start step
+    node = await session.get_one(Node, uuid5(UUID(campaign_id), "START.1"))
+    await session.commit()
+    make_transient(node)
+    start_machine = StartMachine(o=node)
+    del node
+    await start_machine.trigger("prepare")
+
+    # Select a Butler manifest without prepend_runs_to, and set the directive
+    # on the step's own configuration instead
+    step = await session.get_one(Node, uuid5(UUID(campaign_id), "ash.1"))
+    step.metadata_ = {**step.metadata_, "selectors": {"butler": {"module": "romulus"}}}
+    step.configuration = {
+        **step.configuration,
+        "butler": {"collections": {"prepend_runs_to": prepend_target}},
+    }
+    session.add(step)
+    await session.commit()
+
+    step_machine = StepMachine(o=step)
+    await step_machine.trigger("prepare")
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    # The collect node is born with the step's directive in its configuration
+    collect_name = f"{step.name}_collect_groups"
+    collect = await session.get_one(Node, uuid5(step.id, f"{collect_name}.1"))
+    await session.commit()
+    assert collect.configuration["butler"]["collections"]["prepend_runs_to"] == prepend_target
+
+    # Accept one group so the collect node has a run collection to chain
+    s = (
+        select(Node)
+        .where(Node.kind == ManifestKind.group)
+        .where(Node.namespace == UUID(campaign_id))
+        .where(col(Node.name).startswith(f"{step.name}_group_"))
+        .limit(1)
+    )
+    group = (await session.exec(s)).one()
+    group.status = StatusEnum.accepted
+    session.add(group)
+    await session.commit()
+
+    collect_machine = StepCollectMachine(o=collect)
+    await collect_machine.trigger("prepare")
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    # The prepend command is rendered against the step's directive
+    prepend_commands = [
+        command
+        for command in collect_machine.configuration_chain["lsst"]["command"]
+        if "--mode=prepend" in command
+    ]
+    assert len(prepend_commands) == 1
+    assert prepend_target in prepend_commands[0]
+    assert all(run in prepend_commands[0] for run in collect_machine.collections)
