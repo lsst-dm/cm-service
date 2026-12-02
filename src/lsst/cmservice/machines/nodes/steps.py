@@ -23,7 +23,7 @@ from lsst.cmservice.models.lib.graph import (
 from lsst.cmservice.models.lib.timestamp import element_time
 from lsst.cmservice.models.manifests.artifact import ArtifactManifest
 from lsst.cmservice.models.manifests.bps import BpsManifest
-from lsst.cmservice.models.manifests.butler import ButlerManifest
+from lsst.cmservice.models.manifests.butler import ButlerCollectionsSpec, ButlerManifest
 from lsst.cmservice.models.manifests.facility import FacilityManifest
 from lsst.cmservice.models.manifests.lsst import LsstManifest
 from lsst.cmservice.models.manifests.wms import WmsManifest
@@ -278,10 +278,15 @@ class StepMachine(NodeMachine, NodeMixIn, FilesystemActionMixin, HTCondorLaunchM
         """
         collect_name = f"{self.db_model.name}_collect_groups"
 
+        step_collections = ButlerCollectionsSpec.model_validate(
+            self.db_model.configuration.get("butler", {}).get("collections", {})
+        ).model_dump(exclude_unset=True)
+
         collect_butler = self.butler.spec.model_copy(
             update={
                 "collections": self.butler.spec.collections.model_copy(
                     update={
+                        **step_collections,
                         **self.derived_step_collections(),
                     },
                 ),
