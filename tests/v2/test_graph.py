@@ -1,6 +1,7 @@
 """Tests graph operations using v2 objects"""
 
 import random
+from typing import Any
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
@@ -16,12 +17,81 @@ from lsst.cmservice.models.lib.graph import (
     find_endpoints_in_directed_graph,
     graph_from_edge_list_v2,
     processable_graph_nodes,
+    topographical_sorted_collections,
     validate_graph,
 )
 from lsst.cmservice.models.types import AnyAsyncSession
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 """All tests in this module will run in the same event loop."""
+
+
+class _FakeNode:
+    def __init__(
+        self,
+        name: str,
+        status: StatusEnum,
+        kind: ManifestKind = ManifestKind.node,
+        configuration: dict[str, Any] | None = None,
+    ):
+        self.id = uuid4()
+        self.name = name
+        self.kind = kind
+        self.status = status
+        self.configuration = configuration or {}
+
+
+def _fake_graph(nodes: list[_FakeNode], edges: list[tuple[str, str]]) -> nx.DiGraph:
+    g: nx.DiGraph = nx.DiGraph()
+    ids = {}
+    for node in nodes:
+        ids[node.name] = node.id
+        g.add_node(node.id, model=node)
+    g.add_edges_from((ids[a], ids[b]) for a, b in edges)
+    return g
+
+
+def _collections(key: str, value: str) -> dict[str, Any]:
+    return {"butler": {"collections": {key: value}}}
+
+
+def _step_chain_graph() -> nx.DiGraph:
+    """Return a linear campaign graph with three collect steps, the middle one
+    rejected, interleaved with steps and a single accepted group.
+
+    ```
+    START --> s1 --> g1 --> c1 --> s2 --> c2 --> s3 --> c3 --> s4
+    ```
+    """
+    return _fake_graph(
+        [
+            _FakeNode("START", StatusEnum.accepted),
+            _FakeNode("s1", StatusEnum.accepted, ManifestKind.step),
+            _FakeNode("g1", StatusEnum.accepted, ManifestKind.group, _collections("run", "run/g1")),
+            _FakeNode(
+                "c1", StatusEnum.accepted, ManifestKind.collect_groups, _collections("step_output", "out/c1")
+            ),
+            _FakeNode("s2", StatusEnum.accepted, ManifestKind.step),
+            _FakeNode(
+                "c2", StatusEnum.rejected, ManifestKind.collect_groups, _collections("step_output", "out/c2")
+            ),
+            _FakeNode("s3", StatusEnum.accepted, ManifestKind.step),
+            _FakeNode(
+                "c3", StatusEnum.accepted, ManifestKind.collect_groups, _collections("step_output", "out/c3")
+            ),
+            _FakeNode("s4", StatusEnum.waiting, ManifestKind.step),
+        ],
+        [
+            ("START", "s1"),
+            ("s1", "g1"),
+            ("g1", "c1"),
+            ("c1", "s2"),
+            ("s2", "c2"),
+            ("c2", "s3"),
+            ("s3", "c3"),
+            ("c3", "s4"),
+        ],
+    )
 
 
 async def test_build_and_walk_graph(
@@ -97,28 +167,11 @@ async def test_build_and_walk_graph(
 async def test_validate_graph() -> None:
     """Test basic graph validation operations using a simple DAG."""
 
-    class FakeNode:
-        def __init__(self, name: str):
-            self.id = uuid4()
-            self.name = name
-
-    g: nx.DiGraph = nx.DiGraph()
-    n = {}
-    for a in "ABCDEF":
-        node = FakeNode(a)
-        n[a] = node.id
-        g.add_node(node.id, model=node)
-
-    edge_list = [
-        (n["A"], n["B"]),
-        (n["B"], n["C"]),
-        (n["C"], n["D"]),
-        (n["C"], n["E"]),
-        (n["D"], n["F"]),
-        (n["E"], n["F"]),
-    ]
-
-    g.add_edges_from(edge_list)
+    g = _fake_graph(
+        [_FakeNode(a, StatusEnum.waiting) for a in "ABCDEF"],
+        [("A", "B"), ("B", "C"), ("C", "D"), ("C", "E"), ("D", "F"), ("E", "F")],
+    )
+    n = {g.nodes[node_id]["model"].name: node_id for node_id in g}
 
     # this is a valid graph
     assert validate_graph(g, "A", "F")
@@ -129,7 +182,7 @@ async def test_validate_graph() -> None:
     assert sink is n["F"]
 
     # add a new parallel node with no path to sink
-    new_node = FakeNode("G")
+    new_node = _FakeNode("G", StatusEnum.waiting)
     n["G"] = new_node.id
     g.add_node(n["G"], model=new_node)
     g.add_edge(n["C"], n["G"])
@@ -185,49 +238,18 @@ async def test_processable_nodes_at_join(
     is a breakpoint.
     """
 
-    class FakeNode:
-        def __init__(self, name: str, kind: ManifestKind, status: StatusEnum):
-            self.id = uuid4()
-            self.name = name
-            self.kind = kind
-            self.status = status
-
-    statuses = {
-        "A": StatusEnum.accepted,
-        "B": StatusEnum.accepted,
-        "C": c_status,
-        "D": StatusEnum.waiting,
-        "E": StatusEnum.waiting,
-    }
-    g: nx.DiGraph = nx.DiGraph()
-    n = {}
-    for name, node_status in statuses.items():
-        node = FakeNode(name, c_kind if name == "C" else ManifestKind.node, node_status)
-        n[name] = node.id
-        g.add_node(node.id, model=node)
-    g.add_edges_from(
-        [(n["A"], n["B"]), (n["A"], n["C"]), (n["B"], n["D"]), (n["C"], n["D"]), (n["D"], n["E"])]
+    g = _fake_graph(
+        [
+            _FakeNode("A", StatusEnum.accepted),
+            _FakeNode("B", StatusEnum.accepted),
+            _FakeNode("C", c_status, c_kind),
+            _FakeNode("D", StatusEnum.waiting),
+            _FakeNode("E", StatusEnum.waiting),
+        ],
+        [("A", "B"), ("A", "C"), ("B", "D"), ("C", "D"), ("D", "E")],
     )
 
     assert {node.name for node in processable_graph_nodes(g)} == expected
-
-
-class _FakeNode:
-    def __init__(self, name: str, status: StatusEnum, kind: ManifestKind = ManifestKind.node):
-        self.id = uuid4()
-        self.name = name
-        self.kind = kind
-        self.status = status
-
-
-def _fake_graph(nodes: list[_FakeNode], edges: list[tuple[str, str]]) -> nx.DiGraph:
-    g: nx.DiGraph = nx.DiGraph()
-    ids = {}
-    for node in nodes:
-        ids[node.name] = node.id
-        g.add_node(node.id, model=node)
-    g.add_edges_from((ids[a], ids[b]) for a, b in edges)
-    return g
 
 
 @pytest.mark.parametrize(
@@ -390,6 +412,50 @@ async def test_rejected_breakpoint_blocks_all_descendants() -> None:
         [("START", "BP"), ("BP", "B"), ("B", "C"), ("C", "END")],
     )
     assert set(processable_graph_nodes(g)) == set()
+
+
+@pytest.mark.parametrize(
+    ("reverse", "expected"),
+    [
+        (False, ["out/c1", "out/c3"]),
+        (True, ["out/c3", "out/c1"]),
+    ],
+)
+async def test_topographical_sorted_collections_collect_steps(*, reverse: bool, expected: list[str]) -> None:
+    """Test that accepted collect steps yield their ``step_output`` collections
+    in topological order, most recent first when reversed, and that rejected
+    collect steps and nodes of other kinds are excluded.
+    """
+    g = _step_chain_graph()
+    assert topographical_sorted_collections(g, kind=ManifestKind.collect_groups, reverse=reverse) == expected
+
+
+async def test_topographical_sorted_collections_default_kind() -> None:
+    """Test that the default kind yields only the ``run`` collections of
+    accepted group nodes.
+    """
+    assert topographical_sorted_collections(_step_chain_graph()) == ["run/g1"]
+
+
+async def test_topographical_sorted_collections_unsupported_kind() -> None:
+    """Test that a node kind with no defined collection type raises."""
+    with pytest.raises(NotImplementedError):
+        topographical_sorted_collections(_step_chain_graph(), kind=ManifestKind.breakpoint)
+
+
+async def test_topographical_sorted_collections_missing_collection() -> None:
+    """Test that an accepted collect step without a ``step_output`` collection
+    raises a ``KeyError``.
+    """
+    g = _fake_graph(
+        [
+            _FakeNode("START", StatusEnum.accepted),
+            _FakeNode("c1", StatusEnum.accepted, ManifestKind.collect_groups, _collections("run", "run/c1")),
+        ],
+        [("START", "c1")],
+    )
+    with pytest.raises(KeyError):
+        topographical_sorted_collections(g, kind=ManifestKind.collect_groups)
 
 
 @pytest.mark.skip("fixed in DM-52178")

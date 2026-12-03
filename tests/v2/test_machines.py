@@ -15,12 +15,13 @@ from anyio import Path
 from httpx2 import AsyncClient
 from sqlalchemy.orm import make_transient, selectinload
 from sqlalchemy.orm.attributes import InstrumentedAttribute
-from sqlmodel import select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lsst.cmservice.common.launchers import LauncherCheckResponse
 from lsst.cmservice.handlers.interface import get_activity_log_errors
 from lsst.cmservice.machines.node import (
+    EndMachine,
     GroupMachine,
     NodeMachine,
     StartMachine,
@@ -28,7 +29,7 @@ from lsst.cmservice.machines.node import (
     StepMachine,
 )
 from lsst.cmservice.machines.tasks import change_campaign_state
-from lsst.cmservice.models.db.campaigns import Campaign, Machine, Node
+from lsst.cmservice.models.db.campaigns import ActivityLog, Campaign, Machine, Node
 from lsst.cmservice.models.enums import ManifestKind, StatusEnum
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -310,12 +311,13 @@ async def test_action_node_htcondor(test_campaign_groups: str, session: AsyncSes
     group = (await session.exec(s)).one_or_none()
     assert group is not None
 
-    # Obtain the collect step
+    # Obtain the collect step belonging to the same step as the group
+    step_name = group.name.rsplit("_group_", 1)[0]
     s = (
         select(Node)
         .where(Node.kind == ManifestKind.collect_groups)
         .where(Node.namespace == campaign_id)
-        .limit(1)
+        .where(Node.name == f"{step_name}_collect_groups")
     )
     collect = (await session.exec(s)).one_or_none()
     assert collect is not None
@@ -323,6 +325,12 @@ async def test_action_node_htcondor(test_campaign_groups: str, session: AsyncSes
     group_machine = GroupMachine(o=group)
     await group_machine.trigger("prepare")
     assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    # Accept the group so the collect step has a run collection to collect
+    await session.refresh(group, ["status"])
+    group.status = StatusEnum.accepted
+    session.add(group)
+    await session.commit()
 
     collect_machine = StepCollectMachine(o=collect)
     await collect_machine.trigger("prepare")
@@ -981,3 +989,215 @@ async def test_retry_removes_wms_logs(
     assert not await wms_event_log.exists()
     assert not await wms_output_log.exists()
     assert "launcher" not in node.metadata_
+
+
+async def test_collect_rejects_without_run_collections(
+    test_campaign_groups: str, session: AsyncSession
+) -> None:
+    """Test that a Collect node rejects itself without run collections.
+
+    Reject every group of a prepared step, then prepare the step's Collect
+    node. With no accepted groups there are no group run collections to chain
+    into the step output collection. A Collect node that runs anyway can only
+    do so because its groups were rejected on purpose, so it should reject
+    itself before rendering anything instead of failing.
+    """
+    campaign_id = urlparse(url=test_campaign_groups).path.split("/")[-2:][0]
+
+    # Prepare the start step
+    node = await session.get_one(Node, uuid5(UUID(campaign_id), "START.1"))
+    await session.commit()
+    make_transient(node)
+    start_machine = StartMachine(o=node)
+    del node
+    await start_machine.trigger("prepare")
+
+    # Prepare a step with values-based grouping, which creates its groups and
+    # its collect node
+    step = await session.get_one(Node, uuid5(UUID(campaign_id), "ash.1"))
+    step_machine = StepMachine(o=step)
+    await session.commit()
+    await step_machine.trigger("prepare")
+
+    # Reject every group the step created
+    s = (
+        select(Node)
+        .where(Node.kind == ManifestKind.group)
+        .where(Node.namespace == UUID(campaign_id))
+        .where(col(Node.name).startswith(f"{step.name}_group_"))
+    )
+    groups = (await session.exec(s)).all()
+    assert len(groups) >= 1
+    for group in groups:
+        group.status = StatusEnum.rejected
+        session.add(group)
+    await session.commit()
+
+    # Obtain the step's collect node
+    collect_name = f"{step.name}_collect_groups"
+    collect = await session.get_one(Node, uuid5(step.id, f"{collect_name}.1"))
+    await session.commit()
+    initial_status = collect.status
+    assert initial_status is StatusEnum.waiting
+
+    # The collect node has no run collections to chain, so it rejects itself
+    collect_machine = StepCollectMachine(o=collect)
+    await collect_machine.trigger("prepare")
+
+    await session.refresh(collect, ["status", "metadata_"])
+    assert collect.status is StatusEnum.rejected
+    assert "run_collections" not in collect.metadata_
+
+    # A self-rejection is not an error: the activity log records a reason
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+    log_query = select(ActivityLog).where(ActivityLog.node == collect.id)
+    entries = (await session.exec(log_query)).all()
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.from_status is StatusEnum.waiting
+    assert entry.to_status is StatusEnum.rejected
+    assert isinstance(entry.detail.get("reason"), str)
+    assert "error" not in entry.detail
+
+
+async def test_collect_inherits_step_prepend_runs_to(
+    test_campaign_groups: str, session: AsyncSession
+) -> None:
+    """Test that a Collect node inherits ``prepend_runs_to`` from its Step.
+
+    The ``butler.collections.prepend_runs_to`` directive may be set on a Step
+    node's own configuration instead of on the Butler manifest. The Step bakes
+    its configuration into the Collect node it creates, so the Collect node's
+    stored configuration carries the directive and its prepare renders the
+    prepend command for the group run collections.
+    """
+    campaign_id = urlparse(url=test_campaign_groups).path.split("/")[-2:][0]
+    prepend_target = "u/kane/CollectionAudit"
+
+    # Prepare the start step
+    node = await session.get_one(Node, uuid5(UUID(campaign_id), "START.1"))
+    await session.commit()
+    make_transient(node)
+    start_machine = StartMachine(o=node)
+    del node
+    await start_machine.trigger("prepare")
+
+    # Select a Butler manifest without prepend_runs_to, and set the directive
+    # on the step's own configuration instead
+    step = await session.get_one(Node, uuid5(UUID(campaign_id), "ash.1"))
+    step.metadata_ = {**step.metadata_, "selectors": {"butler": {"module": "romulus"}}}
+    step.configuration = {
+        **step.configuration,
+        "butler": {"collections": {"prepend_runs_to": prepend_target}},
+    }
+    session.add(step)
+    await session.commit()
+
+    step_machine = StepMachine(o=step)
+    await step_machine.trigger("prepare")
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    # The collect node is born with the step's directive in its configuration
+    collect_name = f"{step.name}_collect_groups"
+    collect = await session.get_one(Node, uuid5(step.id, f"{collect_name}.1"))
+    await session.commit()
+    assert collect.configuration["butler"]["collections"]["prepend_runs_to"] == prepend_target
+
+    # Accept one group so the collect node has a run collection to chain
+    s = (
+        select(Node)
+        .where(Node.kind == ManifestKind.group)
+        .where(Node.namespace == UUID(campaign_id))
+        .where(col(Node.name).startswith(f"{step.name}_group_"))
+        .limit(1)
+    )
+    group = (await session.exec(s)).one()
+    group.status = StatusEnum.accepted
+    session.add(group)
+    await session.commit()
+
+    collect_machine = StepCollectMachine(o=collect)
+    await collect_machine.trigger("prepare")
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    # The prepend command is rendered against the step's directive
+    prepend_commands = [
+        command
+        for command in collect_machine.configuration_chain["lsst"]["command"]
+        if "--mode=prepend" in command
+    ]
+    assert len(prepend_commands) == 1
+    assert prepend_target in prepend_commands[0]
+    assert all(run in prepend_commands[0] for run in collect_machine.collections)
+
+
+@pytest.mark.parametrize(
+    ("lambert_status", "expected_steps"),
+    [
+        (StatusEnum.accepted, ["ash", "lambert"]),
+        (StatusEnum.rejected, ["ash"]),
+    ],
+)
+async def test_end_prepare_chains_collect_steps(
+    test_campaign_groups: str,
+    session: AsyncSession,
+    *,
+    lambert_status: StatusEnum,
+    expected_steps: list[str],
+) -> None:
+    """Test that the End node chains accepted step outputs newest first.
+
+    Prepare two steps, which places each step's Collect node in the campaign
+    graph. With both Collect nodes accepted, the End node's chained collections
+    list the later step output first so it takes precedence in chain lookups,
+    and the group run collections follow the same order. A rejected Collect
+    node contributes neither. The End node also records the campaign input and
+    public output collections of its Butler manifest.
+    """
+    campaign_id = urlparse(url=test_campaign_groups).path.split("/")[-2:][0]
+
+    # Prepare the start step
+    node = await session.get_one(Node, uuid5(UUID(campaign_id), "START.1"))
+    await session.commit()
+    make_transient(node)
+    start_machine = StartMachine(o=node)
+    del node
+    await start_machine.trigger("prepare")
+
+    # Prepare each step in graph order, which creates its collect node
+    step_outputs: dict[str, str] = {}
+    for step_name in ["lambert", "ash"]:
+        step = await session.get_one(Node, uuid5(UUID(campaign_id), f"{step_name}.1"))
+        step_machine = StepMachine(o=step)
+        await session.commit()
+        await step_machine.trigger("prepare")
+
+        # Resolve the collect node with a run collection to hand to the End
+        collect_name = f"{step_name}_collect_groups"
+        collect = await session.get_one(Node, uuid5(step.id, f"{collect_name}.1"))
+        collect.status = lambert_status if step_name == "lambert" else StatusEnum.accepted
+        collect.metadata_ = {**collect.metadata_, "run_collections": [f"run/{step_name}"]}
+        session.add(collect)
+        await session.commit()
+        step_outputs[step_name] = collect.configuration["butler"]["collections"]["step_output"]
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    # Prepare the end node
+    end = await session.get_one(Node, uuid5(UUID(campaign_id), "END.1"))
+    await session.commit()
+    end_machine = EndMachine(o=end)
+    await end_machine.trigger("prepare")
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    await session.refresh(end, ["status", "metadata_"])
+    assert end.status is StatusEnum.ready
+
+    # Step outputs and run collections are chained newest step first
+    assert end.metadata_["chained_collections"] == [step_outputs[name] for name in expected_steps]
+    assert end.metadata_["run_collections"] == [f"run/{name}" for name in expected_steps]
+    assert end_machine.collections == end.metadata_["chained_collections"]
+
+    # The campaign collections come from the End node's Butler manifest
+    collections = end_machine.butler.spec.collections
+    assert end.metadata_["campaign_input"] == collections.campaign_input
+    assert end.metadata_["campaign_output"] == collections.campaign_public_output

@@ -1,8 +1,8 @@
 from collections import ChainMap
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Sequence
 from copy import deepcopy
 from itertools import chain
-from typing import Any, assert_never, cast
+from typing import Any, assert_never
 from uuid import UUID, uuid5
 
 from anyio import Path
@@ -23,12 +23,12 @@ from lsst.cmservice.models.lib.graph import (
 from lsst.cmservice.models.lib.timestamp import element_time
 from lsst.cmservice.models.manifests.artifact import ArtifactManifest
 from lsst.cmservice.models.manifests.bps import BpsManifest
-from lsst.cmservice.models.manifests.butler import ButlerManifest
+from lsst.cmservice.models.manifests.butler import ButlerCollectionsSpec, ButlerManifest
 from lsst.cmservice.models.manifests.facility import FacilityManifest
 from lsst.cmservice.models.manifests.lsst import LsstManifest
 from lsst.cmservice.models.manifests.wms import WmsManifest
 
-from ...common.errors import CMNoSuchManifestError
+from ...common.errors import CMNoSuchManifestError, CMRejectionError
 from ...common.flags import Features
 from ...common.logging import LOGGER
 from ...common.splitter import Splitter, SplitterEnum, SplitterMapping
@@ -278,10 +278,15 @@ class StepMachine(NodeMachine, NodeMixIn, FilesystemActionMixin, HTCondorLaunchM
         """
         collect_name = f"{self.db_model.name}_collect_groups"
 
+        step_collections = ButlerCollectionsSpec.model_validate(
+            self.db_model.configuration.get("butler", {}).get("collections", {})
+        ).model_dump(exclude_unset=True)
+
         collect_butler = self.butler.spec.model_copy(
             update={
                 "collections": self.butler.spec.collections.model_copy(
                     update={
+                        **step_collections,
                         **self.derived_step_collections(),
                     },
                 ),
@@ -343,18 +348,14 @@ class StepMachine(NodeMachine, NodeMixIn, FilesystemActionMixin, HTCondorLaunchM
         source, _ = find_endpoints_in_directed_graph(graph)
         step_subgraph = subgraph_between_nodes(graph, source, self.db_model.id)
 
-        # find all output collections for accepted "collect" steps in the
-        # subgraph and add them to the set of intermediate collections to be
-        # used in the step_input collection used by each group.
-        intermediate_collections: list[str] = []
-        for _, data in cast(Mapping[Any, Node], step_subgraph.nodes.data(data="model")):
-            data = cast(Node, data)
-            if data.kind is ManifestKind.collect_groups and data.status is StatusEnum.accepted:
-                step_config = data.configuration
-                step_output = step_config.get("butler", {}).get("collections", {}).get("step_output")
-                if step_output is None:
-                    raise RuntimeError("Predecessor collect step has no output collection")
-                intermediate_collections.append(step_output)
+        # Output collections of accepted "collect" steps in the subgraph, most
+        # recent first, so later step outputs take precedence in the chain.
+        try:
+            intermediate_collections = topographical_sorted_collections(
+                step_subgraph, reverse=True, kind=ManifestKind.collect_groups
+            )
+        except KeyError as e:
+            raise RuntimeError("At least one predecessor collect step has no output collection") from e
 
         # TODO Campaigns could have different collection loadouts, so there
         # could be different collections chained in here, depending on whether
@@ -632,6 +633,12 @@ class StepCollectMachine(NodeMachine, FilesystemActionMixin, HTCondorLaunchMixin
         # collection in "reverse" order, putting the run collections "closest"
         # to the collect first.
         self.collections = topographical_sorted_collections(subgraph, reverse=True)
+
+        # If no collections are available, the collect step cannot continue and
+        # will reject itself. This may be because every group in the subgraph
+        # has been rejected.
+        if not self.collections:
+            raise CMRejectionError("No RUN collections available to collect")
 
         # perform specific preparations
         await self.action_prepare(event)
