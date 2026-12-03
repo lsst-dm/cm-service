@@ -20,7 +20,7 @@ from transitions.extensions.asyncio import AsyncEvent, AsyncMachine
 from lsst.cmservice.models.db.campaigns import ActivityLog, Campaign, Edge, Machine, Node
 from lsst.cmservice.models.enums import ManifestKind, StatusEnum
 from lsst.cmservice.models.lib import timestamp
-from lsst.cmservice.models.lib.graph import graph_from_edge_list_v2
+from lsst.cmservice.models.lib.graph import graph_from_edge_list_v2, topographical_sorted_nodes
 from lsst.cmservice.models.manifests.butler import ButlerManifest
 
 from ...common.errors import CMRejectionError
@@ -507,20 +507,8 @@ class EndMachine(NodeMachine, NodeMixIn, FilesystemActionMixin, HTCondorLaunchMi
         edges = (await self.session.exec(s)).all()
         graph = await graph_from_edge_list_v2(edges, self.session)
 
-        # FIXME the step outputs are chained in graph insertion order, not
-        # topological order. Chain lookups are first-match, so if two steps
-        # write the same dataset type and data ID, which one is found in the
-        # campaign output depends on this incidental order. Overlapping step
-        # outputs are considered an operator error, but a reverse topological
-        # sort here would make the chain order deterministic.
-        # Only accepted collect steps contribute to the campaign output; this
-        # mirrors the treatment of group run collections by collect steps.
-        collect_steps = [
-            node[1]["model"]
-            for node in graph.nodes.data()
-            if node[1]["model"].kind is ManifestKind.collect_groups
-            and node[1]["model"].status is StatusEnum.accepted
-        ]
+        collect_steps = topographical_sorted_nodes(graph, reverse=True, kind=ManifestKind.collect_groups)
+
         self.collections = [
             collect_step.configuration["butler"]["collections"]["step_output"]
             for collect_step in collect_steps
@@ -540,10 +528,8 @@ class EndMachine(NodeMachine, NodeMixIn, FilesystemActionMixin, HTCondorLaunchMi
         new_metadata = deepcopy(self.db_model.metadata_)
         new_metadata["chained_collections"] = self.collections
         new_metadata["run_collections"] = group_run_collections
-        new_metadata["campaign_input"] = self.configuration_chain["butler"]["collections"]["campaign_input"]
-        new_metadata["campaign_output"] = self.configuration_chain["butler"]["collections"][
-            "campaign_public_output"
-        ]
+        new_metadata["campaign_input"] = self.butler.spec.collections.campaign_input
+        new_metadata["campaign_output"] = self.butler.spec.collections.campaign_public_output
         self.db_model.metadata_ = new_metadata
 
         # Render executable artifacts

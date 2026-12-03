@@ -102,6 +102,33 @@ def subgraph_between_nodes(g: nx.DiGraph[UUID], source: UUID, sink: UUID) -> nx.
     return cast(nx.DiGraph, g.subgraph(nodes))
 
 
+def topographical_sorted_nodes(
+    g: nx.DiGraph[UUID], *, kind: ManifestKind = ManifestKind.group, reverse: bool = False
+) -> list[Node]:
+    """Returns a topologically sorted list of nodes in a graph ``g``.
+
+    Parameters
+    ----------
+    g: ``nx.DiGraph`` [``UUID``]
+        A directed graph whose node identifiers are UUIDs. It is expected that
+        the graph has been constructed using the `model` node view.
+
+    kind: ``ManifestKind``
+        The kind of node to include in the result. Only ``accepted`` nodes are
+        included.
+
+    reverse: ``bool``
+        Whether to reverse the graph before sorting. This may be used to get
+        a "backward" view of the nodes.
+    """
+    _g: nx.DiGraph[UUID] = nx.reverse_view(g) if reverse else g  # type: ignore[type-var]
+    return [
+        g.nodes[_node]["model"]
+        for _node in nx.topological_sort(_g)
+        if g.nodes[_node]["model"].kind is kind and g.nodes[_node]["model"].status is StatusEnum.accepted
+    ]
+
+
 def topographical_sorted_collections(
     g: nx.DiGraph[UUID], *, kind: ManifestKind = ManifestKind.group, reverse: bool = False
 ) -> list[str]:
@@ -140,11 +167,9 @@ def topographical_sorted_collections(
             msg = f"topo sort not implemented for {kind}"
             raise NotImplementedError(msg)
 
-    _g: nx.DiGraph[UUID] = nx.reverse_view(g) if reverse else g  # type: ignore[type-var]
     return [
-        g.nodes[_node]["model"].configuration["butler"]["collections"][collection_choice]
-        for _node in nx.topological_sort(_g)
-        if g.nodes[_node]["model"].kind is kind and g.nodes[_node]["model"].status is StatusEnum.accepted
+        _node.configuration["butler"]["collections"][collection_choice]
+        for _node in topographical_sorted_nodes(g, kind=kind, reverse=reverse)
     ]
 
 
