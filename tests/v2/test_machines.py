@@ -21,6 +21,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from lsst.cmservice.common.launchers import LauncherCheckResponse
 from lsst.cmservice.handlers.interface import get_activity_log_errors
 from lsst.cmservice.machines.node import (
+    EndMachine,
     GroupMachine,
     NodeMachine,
     StartMachine,
@@ -1128,3 +1129,75 @@ async def test_collect_inherits_step_prepend_runs_to(
     assert len(prepend_commands) == 1
     assert prepend_target in prepend_commands[0]
     assert all(run in prepend_commands[0] for run in collect_machine.collections)
+
+
+@pytest.mark.parametrize(
+    ("lambert_status", "expected_steps"),
+    [
+        (StatusEnum.accepted, ["ash", "lambert"]),
+        (StatusEnum.rejected, ["ash"]),
+    ],
+)
+async def test_end_prepare_chains_collect_steps(
+    test_campaign_groups: str,
+    session: AsyncSession,
+    *,
+    lambert_status: StatusEnum,
+    expected_steps: list[str],
+) -> None:
+    """Test that the End node chains accepted step outputs newest first.
+
+    Prepare two steps, which places each step's Collect node in the campaign
+    graph. With both Collect nodes accepted, the End node's chained collections
+    list the later step output first so it takes precedence in chain lookups,
+    and the group run collections follow the same order. A rejected Collect
+    node contributes neither. The End node also records the campaign input and
+    public output collections of its Butler manifest.
+    """
+    campaign_id = urlparse(url=test_campaign_groups).path.split("/")[-2:][0]
+
+    # Prepare the start step
+    node = await session.get_one(Node, uuid5(UUID(campaign_id), "START.1"))
+    await session.commit()
+    make_transient(node)
+    start_machine = StartMachine(o=node)
+    del node
+    await start_machine.trigger("prepare")
+
+    # Prepare each step in graph order, which creates its collect node
+    step_outputs: dict[str, str] = {}
+    for step_name in ["lambert", "ash"]:
+        step = await session.get_one(Node, uuid5(UUID(campaign_id), f"{step_name}.1"))
+        step_machine = StepMachine(o=step)
+        await session.commit()
+        await step_machine.trigger("prepare")
+
+        # Resolve the collect node with a run collection to hand to the End
+        collect_name = f"{step_name}_collect_groups"
+        collect = await session.get_one(Node, uuid5(step.id, f"{collect_name}.1"))
+        collect.status = lambert_status if step_name == "lambert" else StatusEnum.accepted
+        collect.metadata_ = {**collect.metadata_, "run_collections": [f"run/{step_name}"]}
+        session.add(collect)
+        await session.commit()
+        step_outputs[step_name] = collect.configuration["butler"]["collections"]["step_output"]
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    # Prepare the end node
+    end = await session.get_one(Node, uuid5(UUID(campaign_id), "END.1"))
+    await session.commit()
+    end_machine = EndMachine(o=end)
+    await end_machine.trigger("prepare")
+    assert len(await get_activity_log_errors(session, campaign_id)) == 0
+
+    await session.refresh(end, ["status", "metadata_"])
+    assert end.status is StatusEnum.ready
+
+    # Step outputs and run collections are chained newest step first
+    assert end.metadata_["chained_collections"] == [step_outputs[name] for name in expected_steps]
+    assert end.metadata_["run_collections"] == [f"run/{name}" for name in expected_steps]
+    assert end_machine.collections == end.metadata_["chained_collections"]
+
+    # The campaign collections come from the End node's Butler manifest
+    collections = end_machine.butler.spec.collections
+    assert end.metadata_["campaign_input"] == collections.campaign_input
+    assert end.metadata_["campaign_output"] == collections.campaign_public_output
