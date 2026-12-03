@@ -1,8 +1,8 @@
 from collections import ChainMap
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Sequence
 from copy import deepcopy
 from itertools import chain
-from typing import Any, assert_never, cast
+from typing import Any, assert_never
 from uuid import UUID, uuid5
 
 from anyio import Path
@@ -348,18 +348,14 @@ class StepMachine(NodeMachine, NodeMixIn, FilesystemActionMixin, HTCondorLaunchM
         source, _ = find_endpoints_in_directed_graph(graph)
         step_subgraph = subgraph_between_nodes(graph, source, self.db_model.id)
 
-        # find all output collections for accepted "collect" steps in the
-        # subgraph and add them to the set of intermediate collections to be
-        # used in the step_input collection used by each group.
-        intermediate_collections: list[str] = []
-        for _, data in cast(Mapping[Any, Node], step_subgraph.nodes.data(data="model")):
-            data = cast(Node, data)
-            if data.kind is ManifestKind.collect_groups and data.status is StatusEnum.accepted:
-                step_config = data.configuration
-                step_output = step_config.get("butler", {}).get("collections", {}).get("step_output")
-                if step_output is None:
-                    raise RuntimeError("Predecessor collect step has no output collection")
-                intermediate_collections.append(step_output)
+        # Output collections of accepted "collect" steps in the subgraph, most
+        # recent first, so later step outputs take precedence in the chain.
+        try:
+            intermediate_collections = topographical_sorted_collections(
+                step_subgraph, reverse=True, kind=ManifestKind.collect_groups
+            )
+        except KeyError as e:
+            raise RuntimeError("At least one predecessor collect step has no output collection") from e
 
         # TODO Campaigns could have different collection loadouts, so there
         # could be different collections chained in here, depending on whether
