@@ -531,16 +531,20 @@ class EndMachine(NodeMachine, NodeMixIn, FilesystemActionMixin, HTCondorLaunchMi
                 run_coll for run_coll in collect_step.metadata_.get("run_collections", [])
             )
 
-        # Apply the campaign collection lists to the node's metadata
-        new_metadata = deepcopy(self.db_model.metadata_)
-        new_metadata["chained_collections"] = self.collections
-        new_metadata["run_collections"] = group_run_collections
-        self.db_model.metadata_ = new_metadata
-
         # perform specific preparations
         await self.action_prepare(event)
         await self.launch_prepare(event)
         await self.butler_prepare(event)
+
+        # Apply the campaign collection lists to the node's metadata
+        new_metadata = deepcopy(self.db_model.metadata_)
+        new_metadata["chained_collections"] = self.collections
+        new_metadata["run_collections"] = group_run_collections
+        new_metadata["campaign_input"] = self.configuration_chain["butler"]["collections"]["campaign_input"]
+        new_metadata["campaign_output"] = self.configuration_chain["butler"]["collections"][
+            "campaign_public_output"
+        ]
+        self.db_model.metadata_ = new_metadata
 
         # Render executable artifacts
         await self.render_action_templates(event)
