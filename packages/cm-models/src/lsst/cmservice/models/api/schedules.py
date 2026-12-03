@@ -26,10 +26,10 @@ class ScheduleTriggerBinding(BaseModel):
     )
     protocol: str = Field(
         min_length=1,
-        description="A JMESPath query applied to the JSON message, which evaluates to `null` for a message "
-        "that does not trigger the schedule, or otherwise to an object of the scalar values that override "
-        "the values of the schedule's expressions for the triggered oneshot.",
-        examples=["(type=='prompt_processing' && state=='complete') && detail.{day_obs: day_obs} || `null`"],
+        description="A JMESPath query applied to the JSON message, which evaluates to `false` or `null` for "
+        "a message that does not trigger the schedule, or otherwise to an object of the scalar values that "
+        "override the values of the schedule's expressions for the triggered oneshot.",
+        examples=["(type=='prompt_processing' && state=='complete') && detail.{day_obs: day_obs}"],
     )
 
 
@@ -43,7 +43,7 @@ class ScheduleConfiguration(ManifestSpec):
     expressions: TemplateExpressions = Field(
         default_factory=dict,
         description="A mapping of a variable name to a string representation of a valid Python expression.",
-        examples=[{"today": "datetime.now()"}],
+        examples=[{"string_constant": "'value'"}, {"today": "datetime.now()"}],
     )
     auto_start: bool = Field(
         default=True, description="Whether the new campaign will be created in a paused or running state."
@@ -58,7 +58,7 @@ class ScheduleConfiguration(ManifestSpec):
     )
     trigger: ScheduleTriggerBinding | None = Field(
         default=None,
-        description="A trigger event sources for the schedule (not counting `cron` or `oneshot`)",
+        description="A trigger event source for the schedule (not counting `cron` or `oneshot`)",
     )
     uri: str | None = Field(
         default=None,
@@ -88,7 +88,10 @@ class ScheduleOneshot(BaseModel):
             "A mapping of a variable name to a string representation of a valid Python expression. "
             "These expressions override or extend the schedule's own expressions for this oneshot only."
         ),
-        examples=[{"yesterday": "datetime(2026, 11, 1, tzinfo=timezone.utc)"}],
+        examples=[
+            {"string_constant": "'value'"},
+            {"yesterday": "datetime(2026, 11, 1, tzinfo=timezone.utc)"},
+        ],
     )
 
 
