@@ -39,11 +39,13 @@ class ScheduleResourceError(Exception):
 class ScheduleResource:
     """The contents of a Schedule's external resource."""
 
-    templates: list[CreateManifestTemplate] = field(default_factory=list)
-    """The campaign manifest templates in the resource."""
+    templates: list[CreateManifestTemplate] = field(
+        default_factory=list, doc="The campaign manifest templates in the resource."
+    )
 
-    schedule_spec: dict | None = None
-    """The spec of the resource's schedule manifest, if it has one."""
+    schedule_spec: dict | None = field(
+        default=None, doc="The spec of the resource's schedule manifest, if it has one."
+    )
 
 
 async def fetch_schedule_resource(uri: str) -> ScheduleResource:
@@ -139,8 +141,7 @@ def apply_schedule_spec(schedule: Schedule, spec: dict) -> dict[str, dict[str, A
     if changes:
         schedule.configuration = configuration
         schedule.cron = cron
-        if schedule.is_enabled:
-            schedule.next_run_at = cron.next_run  # type: ignore[assignment]
+        schedule.next_run_at = cron.next_run  # type: ignore[assignment]
     return changes
 
 
