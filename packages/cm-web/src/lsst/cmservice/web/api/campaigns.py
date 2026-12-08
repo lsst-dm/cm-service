@@ -17,7 +17,7 @@ from .manifests import get_one_manifest
 
 async def get_campaign_summary(aclient: AsyncClient) -> AsyncGenerator[dict]:
     """Generates a summary dictionary for all campaigns known to the API."""
-    r = await aclient.get("/campaigns/")
+    r = await aclient.get("/campaigns/", params={"limit": 100})
     r.raise_for_status()
     campaigns: Sequence[dict] = r.json()
     for campaign in campaigns:
