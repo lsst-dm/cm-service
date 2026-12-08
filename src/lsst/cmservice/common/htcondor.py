@@ -77,7 +77,10 @@ def build_htcondor_submit_environment() -> Mapping[str, str]:
 
     # calling the panda refresh token operation is a noop if no panda token is
     # present or if the panda token does not need to be refreshed yet.
-    _ = get_panda_token()
+    try:
+        _ = get_panda_token()
+    except Exception:
+        pass
     # TODO it could be worthwhile to put the panda check/refresh logic in the
     #      serializer method of the idtoken field.
 

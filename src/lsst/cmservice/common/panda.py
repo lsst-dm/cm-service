@@ -175,7 +175,7 @@ def get_panda_token() -> str | None:
                 )
 
             _ = refresh_panda_token(token_endpoint, data)
-        except httpx2.HTTPStatusError, json.JSONDecodeError, KeyError:
+        except httpx2.ConnectError, httpx2.HTTPStatusError, json.JSONDecodeError, KeyError:
             # Error classes could include http status, malformed responses, or
             # responses with missing keys, either in this function or in the
             # token refresh function.
