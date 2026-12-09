@@ -173,6 +173,23 @@ class NodeDetailPage(CMPage[NodeDetailPageModel]):
                     target_name=("node", "status"),
                     backward=lambda v: v in ["accepted", "failed"],
                 )
+            case {"kind": "group", "status": "failed"}:
+                # Moving to rejected from failed is a one-way operation, so
+                # we don't handle this with a "toggle" approach.
+                with (
+                    ui.dropdown_button(status, icon=icon, color=color, auto_close=True)
+                    .props("flat")
+                    .classes("q-chip")
+                ):
+                    handler = partial(self.handle_accept_reject, StatusEnum.rejected)
+                    with ui.item(on_click=handler).classes("items-center"):
+                        with ui.item_section().props("avatar"):
+                            ui.icon(
+                                StatusDecorators["rejected"].emoji,
+                                color=str(StatusDecorators["rejected"].color),
+                            )
+                        with ui.item_section():
+                            ui.label("Reject").classes("font-medium")
             case {"kind": "group", "status": ("accepted" | "rejected")}:
                 _toggle = {"accepted": "rejected", "rejected": "accepted"}
                 not_status = _toggle[status]
