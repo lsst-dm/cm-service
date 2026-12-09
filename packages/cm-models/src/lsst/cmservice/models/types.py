@@ -26,7 +26,7 @@ class DatabaseManagerProtocol(Protocol):
 
 
 class ScheduleTriggerSubjectProtocol(Protocol):
-    """A protocol describing the interface of a subject message recived or
+    """A protocol describing the interface of a subject message received or
     consumed by a schedule trigger, e.g., a Kafka ``Message``.
     """
 

@@ -98,8 +98,7 @@ DAY_OBS=$(date -u +%Y%m%d)
 TRIGGER_MESSAGE=$(jq -cn --argjson day_obs "$DAY_OBS" '{type: "smoketest", detail: {day_obs: $day_obs}}')
 
 # The `smoketest-inbound` topic is created by the `kafka-init` service, so the
-# CM consumer is subscribed to it before this message is produced. See the
-# notification check below for why the client shares the broker's network.
+# CM consumer is subscribed to it before this message is produced.
 echo "==> Triggering smoketest schedule with a Kafka message with day_obs=${DAY_OBS}"
 docker run --rm -i --network "container:$(compose ps -q kafka)" confluentinc/cp-kafkacat:latest \
     kafkacat -b localhost:9094 -t smoketest-inbound -P <<< "$TRIGGER_MESSAGE"
