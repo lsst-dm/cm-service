@@ -74,33 +74,30 @@ When a step's `collect_groups` node prepares, it only chains together the run co
 This is different from a `failed` node, which blocks every path through it until a pilot intervenes.
 
 > [!IMPORTANT]
-> Only an `accepted` node can be rejected.
-> A `waiting` or `failed` node cannot be rejected directly; the request is ignored and the node's status does not change.
-> To skip such a node, force it into the `accepted` state first, then reject it.
+> Only an `accepted` or `failed` node can be directly rejected.
+> Other states like `waiting` need to be forced to one of these terminal states before rejection.
 
 *Rejecting a Node*
-Pause the campaign first.
-While the node is briefly `accepted`, the CM Daemon treats it as a success, so a running campaign could move downstream work forward before the rejection lands.
-A `waiting` group has never run, so its run collection probably does not exist; if the step's collect node prepares during that window, it will try to chain a collection that is not there.
 
 ```
-cm campaigns set <campaign> paused
-cm nodes set <node-uuid> accepted --force
-cm nodes set <node-uuid> rejected
-cm campaigns start <campaign>
+cm nodes set <node-uuid> rejected --force
 ```
 
 *Skipping Some of a Step's Groups*
 After a step has prepared and created its groups, reject each group that should not run, using the commands above.
 The step's collect node still runs once the remaining groups are `accepted`, and its output collection includes only those accepted groups.
 
+If all of a step's groups are rejected, that step's collect node will reject itself since it has no work to collect.
+Otherwise, non-rejected groups will run and be collected as normal.
+
 *Skipping a Whole Step*
 Reject the step node while it is still `waiting`, before it prepares.
 A step creates its groups and its collect node when it prepares, so a step rejected before then never adds them to the graph, and later steps do not include any output from it in their input collections.
 
 > [!WARNING]
-> Rejecting a step *after* it has prepared does not skip its groups or its collect node; they are already in the graph and will still be processed.
-> Later steps chain in the output collection of every earlier collect node, whatever its status, so rejecting a collect node does not remove its output from later steps either.
+> Rejecting a step *after* it has prepared does not skip its groups or its collect node; they are already in the graph and will still be processed unless they are also rejected.
+> Later steps chain togehter only the output collections of earlier collect nodes that are `accepted`, so rejecting a collect node removes its output potential from later steps and from the campaign's final output chain.
+> A step chains its input collection when it prepares, though, so a later step that has already prepared may hold a reference to a rejected collect node's output.
 
 # My Database Is ...
 
