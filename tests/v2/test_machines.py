@@ -772,6 +772,60 @@ async def test_group_force_accept(
         assert not audit_logs
 
 
+async def test_group_reject_failed(
+    test_campaign_groups: str, session: AsyncSession, aclient: AsyncClient
+) -> None:
+    """Test that a failed group may be rejected, and that the rejection is
+    recorded in its activity log without error.
+    """
+    campaign_id = urlparse(url=test_campaign_groups).path.split("/")[-2:][0]
+
+    # Fetch and prepare a step
+    node_id = uuid5(UUID(campaign_id), "lambert.1")
+    node = await session.get_one(Node, node_id)
+    node_machine = StepMachine(o=node)
+    await node_machine.trigger("prepare")
+
+    # Fetch and prepare a group, then fail it
+    s = (
+        select(Node)
+        .where(Node.name == "lambert_group_001")
+        .where(Node.namespace == campaign_id)
+        .where(Node.version == 1)
+    )
+    group = (await session.exec(s)).one()
+    group_machine = GroupMachine(o=group, initial_state=group.status)
+    await session.commit()
+
+    await group_machine.trigger("prepare")
+    with patch(
+        "lsst.cmservice.machines.node.GroupMachine.do_start",
+        side_effect=RuntimeError("Error: unknown error"),
+    ):
+        await group_machine.trigger("start")
+
+    x = await aclient.get(f"/v2/nodes/{group.id}")
+    assert x.is_success
+    assert x.json()["status"] == "failed"
+
+    # trigger 'reject' by setting the status to rejected
+    x = await aclient.patch(
+        f"/v2/nodes/{group.id}",
+        json={"status": "rejected", "force": True},
+        headers={"Content-Type": "application/merge-patch+json", "X-Auth-Request-User": "tester"},
+    )
+    assert x.is_success
+    activity = (await aclient.get(x.headers["StatusUpdate"])).json()
+    assert len(activity) == 1
+    assert activity[0]["from_status"] == "failed"
+    assert activity[0]["to_status"] == "rejected"
+    assert "error" not in activity[0]["detail"]
+
+    await session.refresh(group, ["status"])
+    group_status = group.status
+    assert group_status is StatusEnum.rejected
+
+
 async def test_step_fail_reset(
     *,
     test_campaign_groups: str,
