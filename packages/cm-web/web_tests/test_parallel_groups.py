@@ -27,6 +27,7 @@ from .interactions import (
     notifications,
     open_campaign,
     open_dialogs,
+    open_node,
     open_recovery_dialog,
     timeline,
 )
@@ -244,6 +245,54 @@ async def test_failed_group_detail(user: User, sulaco: dict, failed_group: dict)
     assert {
         row["task"]: {k: v for k, v in row.items() if k != "task"} for row in table.rows
     } == GROUP_2_BPS_REPORT
+
+
+def status_menu(user: User, status: str) -> list[str]:
+    """The options of the node detail page's status menu, which shows the
+    node's status.
+    """
+    menu = user.find(kind=ui.dropdown_button, content=status).elements.pop()
+    return [e.text for e in menu.descendants() if type(e) is ui.label]
+
+
+@pytest.mark.usefixtures("fast_activity_polling")
+async def test_reject_failed_group(
+    create_user: Callable[[str | None], User], cm_api: FakeCMService, failed_group: dict
+) -> None:
+    """The status of a failed group is a menu offering only to reject it.
+    Rejecting the group, once confirmed, force-changes its status to
+    "rejected"; it may then be toggled to accepted, but not back to failed.
+    """
+    change = NodeStatusChange(cm_api, failed_group)
+    user = create_user("yutani")
+    await open_node(user, failed_group)
+    assert status_menu(user, "failed") == ["Reject"]
+
+    menu = user.find(kind=ui.dropdown_button, content="failed").elements.pop()
+    reject = next(e for e in menu.descendants() if isinstance(e, ui.item))
+    click(user, reject)
+    dialog = (await eventually(lambda: open_dialogs(user), lambda d: len(d) == 1))[0]
+    message = " ".join(e.text for e in dialog.descendants() if type(e) is ui.label)
+    assert "Are you sure you want to reject this Group?" in message
+    click(user, user.find(marker="confirm_yes").elements.pop())
+
+    notification = (await eventually(lambda: notifications(user), lambda n: len(n) == 1))[0]
+    await eventually(lambda: notification.spinner, bool)
+    assert notification.message == "Rejecting node..."
+    assert change.route.call_count == 1
+    request = change.route.calls.last.request
+    assert json.loads(request.content) == {"status": "rejected", "force": True}
+    assert request.headers["X-Auth-Request-User"] == "yutani"
+
+    change.complete(finished_at=at(18, 45))
+    await eventually(lambda: notification.spinner, lambda spinning: not spinning)
+    assert (notification.type, notification.message) == ("positive", "Node Recovered")
+
+    # the refreshed page shows the group is rejected, which may be toggled to
+    # accepted but offers no way back to failed
+    await user.should_see(kind=ui.dropdown_button, content="rejected", retries=20)
+    assert status_menu(user, "rejected") == ["Accept"]
+    await eventually(lambda: timeline(user)[0], lambda t: t == "hudson_group_002 became rejected")
 
 
 RESCUE_RUN: list[Transition] = [
