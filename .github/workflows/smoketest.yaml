@@ -61,8 +61,8 @@ jobs:
           SCHEDID=$(uv run -q cm --output json schedules load integration/smoketest.yaml | jq -r '.self | split("/") | .[-1]')
           echo "id=$SCHEDID" >> $GITHUB_OUTPUT
 
-      # The schedule's static `name_format` makes the campaign name, and so its
-      # UUID5 id in the default namespace, known before the campaign exists.
+      # The schedule's static `name_format` makes the campaign name and its
+      # UUID5 id, deterministic and known before the campaign exists.
       # The `smoketest-inbound` topic is created by the `kafka-init` service,
       # so the CM consumer is subscribed to it before this message is produced.
       # The override is a JSON number, because a trigger's overrides are used
