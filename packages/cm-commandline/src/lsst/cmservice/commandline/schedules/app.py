@@ -26,6 +26,38 @@ app = typer.Typer()
 console = Console()
 
 
+@app.command(name="list")
+def list_schedules(
+    ctx: TypedContext,
+) -> None:
+    """List current schedules."""
+    page_size = 100
+    schedules: list[dict] = []
+    with http_client(ctx) as client:
+        offset = 0
+        while True:
+            try:
+                r = client.get("/schedules/", params={"limit": page_size, "offset": offset})
+                r.raise_for_status()
+            except HTTPStatusError as e:
+                console.print(e)
+                console.print(e.response.text)
+                sys.exit(1)
+            page: list[dict] = r.json()
+            schedules.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+
+    summaries = [formatters.schedule_summary(s) for s in schedules]
+
+    match formatters.Formatters[ctx.obj.output_format]:
+        case formatters.Formatters.table:
+            console.print(formatters.as_schedule_list_table(summaries))
+        case formatters.Formatters.json:
+            formatters.as_json(summaries)
+
+
 @app.command(name="create")
 def create_schedule(
     ctx: TypedContext,
