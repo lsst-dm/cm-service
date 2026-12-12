@@ -58,6 +58,8 @@ class KafkaTransport(NotificationTransport):
                 message.metadata["repo"] = node.metadata_.get("repo")
                 message.metadata["run_collections"] = node.metadata_.get("run_collections")
                 message.metadata["chained_collections"] = node.metadata_.get("chained_collections")
+                message.metadata["campaign_input"] = node.metadata_.get("campaign_input")
+                message.metadata["campaign_output"] = node.metadata_.get("campaign_output")
             case _:
                 pass
 

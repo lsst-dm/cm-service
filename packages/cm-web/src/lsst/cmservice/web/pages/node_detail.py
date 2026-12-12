@@ -255,7 +255,8 @@ class NodeDetailPage(CMPage[NodeDetailPageModel]):
             entry_milestone = ""
             for entry in await api.node_activity_logs(id):
                 if entry_body := entry["detail"].get("error", ""):
-                    entry_title = f"{name} failed to {entry['detail']['trigger']}"
+                    entry_trigger = entry["detail"].get("trigger", "unknown")
+                    entry_title = f"{name} failed to {entry_trigger}"
                     entry_color = "negative"
                 elif entry_milestone := entry["metadata"].get("milestone", ""):
                     entry_title = f"Milestone {entry_milestone} Reached"
