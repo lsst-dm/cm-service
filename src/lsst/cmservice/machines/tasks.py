@@ -137,7 +137,7 @@ async def change_node_state(
             trigger = "pause"
         case (StatusEnum.paused, StatusEnum.running):
             trigger = "resume"
-        case (StatusEnum.accepted, StatusEnum.rejected):
+        case (StatusEnum.accepted | StatusEnum.failed, StatusEnum.rejected):
             trigger = "reject"
         case (current, StatusEnum.rejected) if (
             node.kind is ManifestKind.breakpoint and current.is_processable()
