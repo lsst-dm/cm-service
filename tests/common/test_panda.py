@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 import respx
 
+from lsst.cmservice.common.flags import Features
 from lsst.cmservice.common.logging import LOGGER
 from lsst.cmservice.common.panda import get_panda_token
 from lsst.cmservice.config import config
@@ -47,6 +48,9 @@ def mock_id_token() -> Generator[str]:
 
 @pytest.fixture
 def panda_env(monkeypatch: Any, mock_id_token: Any) -> None:
+    monkeypatch.setattr(
+        target=config.features, name="enabled", value=config.features.enabled | Features.ENABLE_PANDA
+    )
     config.panda.tls_url = "https://mock-panda.local:8443/server/panda"
     config.panda.monitor_url = "https://mock-panda-bigmon.local:8443/"
     config.panda.refresh_token = "xxxxxxxxxxxxxxxxxxx.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx."  # noqa: E501

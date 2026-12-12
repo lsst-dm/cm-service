@@ -29,10 +29,11 @@ logger = LOGGER.bind(module=__name__)
 async def lifespan(app: FastAPI) -> AsyncGenerator:
     # start
     logger.debug("=== LIFESPAN START ===")
-    # Bootstrap a panda id token
-    _ = get_panda_token()
-    # Update process environment with configuration models
-    os.environ |= config.panda.model_dump(by_alias=True, exclude_none=True)
+    if Features.ENABLE_PANDA in config.features.enabled:
+        # Bootstrap a panda id token
+        _ = get_panda_token()
+        # Update process environment with configuration models
+        os.environ |= config.panda.model_dump(by_alias=True, exclude_none=True)
     # TODO add the "launcher" config details to the environ
     os.environ |= config.htcondor.model_dump(by_alias=True, exclude_none=True)
     app.state.tasks = set()

@@ -43,8 +43,6 @@ The CM Service consumes several secrets from the k8s application environment. Th
 
 - Butler. The CM Service uses secrets to configure Butler registry authentication details. This secret is either a manually-managed secret in the `cm-service` application or a Vault secret managed by the application's Vault Secret Operator. The value of these secret should be a JSON string representation of an otherwise valid `db-auth.yaml` file commonly used for storing Butler registry authentication secrets. The `db-auth.yaml` is an array of objects with `url`, `username`, and `password` keys. This value is stored in the environment variable `LSST_DB_AUTH_CREDENTIALS` rather than a filesystem object.
 
-- PanDA. The CM Service uses secrets to store PanDA authentication information, specifically an id-token and a refresh-token.
-
 - AWS. The CM Service uses secrets to authenticate with S3-compatible Object Stores. There are two sets of secrets relevant to this authentication.
 
   - The AWS "default" profile is configured to use environment variables for its credentials source, so the appropriate secrets should be assigned to the `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables.

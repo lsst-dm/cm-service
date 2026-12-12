@@ -72,26 +72,6 @@ spec:
   provisioned_max_wall_time: "0-1:0:0"
   provisioned_idle_time: 900
   provisioned_check_interval: 600
-# ---
-# apiVersion: io.lsst.cmservice/v1
-# kind: wms
-# metadata:
-#   name: slac_panda
-#   namespace: dda54a0c-6878-5c95-ac4f-007f6808049e
-#   version: 0
-#   labels:
-#     wms: panda
-#     site: slac
-# spec:
-#   batch_system: "panda"
-#   service_class: "lsst.ctrl.bps.panda.PanDAService"
-# environment:
-#   IDDS_MAX_NAME_LENGTH: "30000"
-#   PANDA_SYS: "${CONDA_PREFIX}"
-#   IDDS_CONFIG: "${PANDA_SYS}/etc/idds/idds.cfg.client.template"
-#   BPS_WMS_SERVICE_CLASS: "lsst.ctrl.bps.panda.PanDAService"
-# custom_setup:
-#   - ["unset", "PANDA_CONFIG_ROOT"]
 ---
 apiVersion: io.lsst.cmservice/v1
 kind: site

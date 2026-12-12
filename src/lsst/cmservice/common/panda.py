@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx2
-from pandaclient.openidc_utils import decode_id_token
 
 from lsst.cmservice.models.lib import timestamp
 
 from ..config import config
+from .flags import Features
 from .logging import LOGGER
 
 logger = LOGGER.bind(module=__name__)
@@ -59,6 +59,11 @@ def refresh_panda_token(url: str, data: dict[str, str]) -> str | None:
         Raised if the response from a PanDA API does not contain an expected
         key.
     """
+    if Features.ENABLE_PANDA not in config.features.enabled:
+        return None
+    else:
+        from pandaclient.openidc_utils import decode_id_token
+
     with http_client() as session:
         try:
             response = session.post(
@@ -116,8 +121,10 @@ def get_panda_token() -> str | None:
     """
 
     # If no panda configuration exists in the application, return early
-    if config.panda.url is None:
+    if Features.ENABLE_PANDA not in config.features.enabled or config.panda.url is None:
         return None
+    else:
+        from pandaclient.openidc_utils import decode_id_token
 
     # If a token has been added to the configuration object, use it instead of
     # loading one from disk
