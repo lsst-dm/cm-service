@@ -28,8 +28,8 @@ def as_table(o: Sequence) -> Table:
     return table
 
 
-def as_json(o: dict) -> None:
-    """Print a result dictionary to the console as JSON."""
+def as_json(o: dict | list) -> None:
+    """Print a result dictionary or list to the console as JSON."""
     pretty = JSONHighlighter()
     json_o = dumps(o)
     if console.is_terminal:
