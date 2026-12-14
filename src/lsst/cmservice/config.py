@@ -146,23 +146,6 @@ class ButlerConfiguration(BaseModel):
     )
 
 
-class HipsConfiguration(BaseModel):
-    """Configuration settings for HiPS operations.
-
-    Set via HIPS__FIELD environment variables.
-    """
-
-    high_res_bin: str = Field(
-        description="Name of a high resolution QG builder bin",
-        default="build-high-resolution-hips-qg",
-    )
-
-    uri: str = Field(
-        description="URI for HiPS maps destination",
-        default="s3://rubin-hips",
-    )
-
-
 class HTCondorConfiguration(BaseModel):
     """Configuration settings for htcondor client operations.
 
@@ -204,17 +187,9 @@ class HTCondorConfiguration(BaseModel):
         serialization_alias="_CONDOR_RELEASE_DIR",
     )
 
-    # TODO retire these in favor of a path relative to condor_home
-    condor_submit_bin: str = Field(
-        description="Name of condor_submit client binary",
-        default="condor_submit",
-        exclude=True,
-    )
-
-    condor_q_bin: str = Field(
-        description="Name of condor_q client binary",
-        default="condor_q",
-        exclude=True,
+    slurm_home: str = Field(
+        description="Location of the installed slurm client binaries",
+        default="/opt/slurm/slurm-curr/bin",
     )
 
     universe: str = Field(
@@ -479,91 +454,6 @@ class PandaConfiguration(BaseModel, validate_assignment=True):
         return "on" if value else "off"
 
 
-# TODO deprecate and remove "slurm"-specific logic from cm-service; it is
-#      unlikely that interfacing with slurm directly from k8s will be possible.
-# TODO rename this configuration model to reflect its role in controlling
-#      resource allocation, not direct slurm interaction
-class SlurmConfiguration(BaseModel):
-    """Configuration settings for slurm client operations.
-
-    Set via SLURM__FIELD environment variables.
-
-    Note
-    ----
-    Default SBATCH_* variables could work just as well, but it is useful to
-    have this as a document of what settings are actually used.
-
-    These settings should also apply to htcondor resource allocation jobs
-    that are equivalent to "allocateNodes"
-    """
-
-    home: str = Field(
-        description="Location of the installed slurm client binaries",
-        default="/opt/slurm/slurm-curr/bin",
-        deprecated="Slurm configuration is no longer supported.",
-    )
-
-    memory: str = Field(
-        description="Amount of memory requested when submitting a slurm job.", default="16448", deprecated=""
-    )
-
-    account: str = Field(
-        description="Account used when submitting a slurm job.",
-        default="rubin:production",
-        deprecated="set `wms.provisioned_account_group` instead.",
-    )
-
-    partition: str = Field(
-        description="Partition requested when submitting a slurm job.",
-        default="milano",
-        deprecated="set `wms.provisioned_queue` instead.",
-    )
-
-    platform: str = Field(
-        description="Platform requested when submitting a slurm job.",
-        default="s3df",
-        deprecated="set `site.provisioning_platform` instead.",
-    )
-
-    duration: str = Field(
-        description=(
-            "Expected Duration for a cmservice script that needs to be scheduled (maximum wall-clock time)."
-        ),
-        default="0-1:0:0",
-        deprecated="set `wms.provisioned_max_wall_time` instead.",
-    )
-
-    idle_timeout: int = Field(
-        description="glide-in inactivity shutdown time in seconds",
-        default=240,
-        deprecated="set `wms.provisioned_idle_time` instead.",
-    )
-
-    node_count: int = Field(
-        description="number of glideins to submit; these are chunks of a node, size the number of cores/cpus",
-        default=50,
-        deprecated="set `wms.provisioned_node_count` instead.",
-    )
-
-    exclusive: str | None = Field(
-        description="Whether to allocate resources as `exclusive` or `exclusive-user`",
-        default=None,
-        deprecated="set in `wms.provisioned_extra_arguments` instead.",
-    )
-
-    cores: int = Field(
-        description="How many cores to reserve for resource allocation",
-        default=15,
-        deprecated="set in `wms.provisioned_extra_arguments` instead.",
-    )
-
-    extra_arguments: str = Field(
-        description="Space separated set of arbitrary extra arguments for resource allocation",
-        default="",
-        deprecated="set in `wms.provisioned_extra_arguments` instead.",
-    )
-
-
 class AsgiConfiguration(BaseModel):
     """Configuration for the application's ASGI web server."""
 
@@ -763,9 +653,7 @@ class Configuration(BaseSettings):
     bps: BpsConfiguration = BpsConfiguration()
     butler: ButlerConfiguration = ButlerConfiguration()
     daemon: DaemonConfiguration = DaemonConfiguration()
-    hips: HipsConfiguration = HipsConfiguration()
     htcondor: HTCondorConfiguration = HTCondorConfiguration()
-    slurm: SlurmConfiguration = SlurmConfiguration()
     panda: PandaConfiguration = PandaConfiguration()
     notifications: NotificationConfiguration = NotificationConfiguration()
     features: EnabledFeatures = EnabledFeatures()

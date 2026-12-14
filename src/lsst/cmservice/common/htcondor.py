@@ -12,6 +12,7 @@ from anyio import Path
 from lsst.cmservice.models.enums import StatusEnum
 from lsst.cmservice.models.lib.retry import exponential_retry
 
+from ..common.flags import Features
 from ..config import config
 from .launchers import LauncherCheckResponse, LaunchManager
 from .logging import LOGGER
@@ -64,6 +65,8 @@ def build_htcondor_submit_environment() -> Mapping[str, str]:
          of all schedds from the collector and pick one at random.
     """
 
+    submit_env: dict[str, str] = {}
+
     # FIXME / TODO
     # This is nothing to do with htcondor vs panda as a WMS, but because CM
     # uses htcondor as its primary script-running engine for bps workflows even
@@ -93,8 +96,11 @@ def build_htcondor_submit_environment() -> Mapping[str, str]:
     # AWS_SECRET_ACCESS_KEY=creds.secret_key  # noqa: ERA001
     # construct url -> "scheme://access-key:secret-key@endpoint"
 
+    if Features.ENABLE_PANDA in config.features.enabled:
+        submit_env |= config.panda.model_dump(by_alias=True, exclude_none=True)
+
     return (
-        config.panda.model_dump(by_alias=True, exclude_none=True)
+        submit_env
         | config.aws.model_dump(by_alias=True, exclude_none=True)
         | dict(
             CONDOR_CONFIG=config.htcondor.config_source,
@@ -116,7 +122,7 @@ def build_htcondor_submit_environment() -> Mapping[str, str]:
             #        string repr of the repo index as known to the service
             DAF_BUTLER_REPOSITORY_INDEX=config.butler.repository_index,
             PATH=(
-                f"{config.htcondor.remote_user_home}/.local/bin:{config.htcondor.remote_user_home}/bin:{config.slurm.home}:"
+                f"{config.htcondor.remote_user_home}/.local/bin:{config.htcondor.remote_user_home}/bin:{config.htcondor.slurm_home}:"
                 f"/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin"
             ),
         )

@@ -14,7 +14,6 @@ from .common.daemon_v2 import DaemonContext
 from .common.daemon_v2 import daemon_iteration as daemon_iteration_v2
 from .common.flags import Features
 from .common.logging import LOGGER, LoggingMiddleware
-from .common.panda import get_panda_token
 from .common.scheduler import Scheduler
 from .config import config
 from .db.session import db_session_dependency
@@ -29,6 +28,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     # start
     logger.debug("=== LIFESPAN START ===")
     if Features.ENABLE_PANDA in config.features.enabled:
+        from .common.panda import get_panda_token
+
         # Bootstrap a panda id token
         _ = get_panda_token()
         # Update process environment with configuration models
