@@ -5,7 +5,7 @@ import random
 import sys
 from collections.abc import Mapping
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, assert_never
 
 from anyio import Path
 
@@ -449,3 +449,25 @@ class HTCondorManager(LaunchManager):
             msg = "No submit result returned from htcondor"
             raise RuntimeError(msg)
         return job_id.cluster()
+
+    @staticmethod
+    def launcher_authn_environment() -> dict[str, str]:
+        """Build and return an environment dictionary for the active launcher
+        authentication method.
+        """
+        launcher_authn_environment: dict[str, str] = {
+            "_CONDOR_SEC_CLIENT_AUTHENTICATION_METHODS": config.htcondor.launcher_authn_method
+        }
+        match config.htcondor.launcher_authn_method:
+            case "IDTOKENS":
+                launcher_authn_environment["_CONDOR_SEC_TOKEN_DIRECTORY"] = (
+                    config.htcondor.launcher_authn_directory
+                )
+            case "FS_REMOTE":
+                launcher_authn_environment["FS_REMOTE_DIR"] = config.htcondor.launcher_authn_directory
+                launcher_authn_environment["_CONDOR_SEC_FS_ENFORCE_CHANNEL_BINDING"] = (
+                    config.htcondor.enforce_channel_binding
+                )
+            case _ as unreachable:
+                assert_never(unreachable)
+        return launcher_authn_environment

@@ -13,6 +13,7 @@ from .common.butler import BUTLER_FACTORY  # noqa: F401
 from .common.daemon_v2 import DaemonContext
 from .common.daemon_v2 import daemon_iteration as daemon_iteration_v2
 from .common.flags import Features
+from .common.htcondor import HTCondorManager
 from .common.logging import LOGGER, LoggingMiddleware
 from .common.scheduler import Scheduler
 from .config import config
@@ -34,8 +35,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         _ = get_panda_token()
         # Update process environment with configuration models
         os.environ |= config.panda.model_dump(by_alias=True, exclude_none=True)
-    # TODO add the "launcher" config details to the environ
+    # HTCondor environment variables set by config and modified by launcher
     os.environ |= config.htcondor.model_dump(by_alias=True, exclude_none=True)
+    os.environ |= HTCondorManager.launcher_authn_environment()
     app.state.tasks = set()
     # Dependency inits before app starts running
     await db_session_dependency.initialize()

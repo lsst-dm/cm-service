@@ -22,6 +22,8 @@ services:
       HTCONDOR__schedd_host: htcondor
       HTCONDOR__authn_methods: IDTOKENS
       HTCONDOR__token_directory: /run/secrets
+      HTCONDOR__launcher_authn_method: IDTOKENS
+      HTCONDOR__launcher_authn_directory: /run/secrets
       HTCONDOR__launcher_job_architecture: X86_64
       DAF_BUTLER_REPOSITORIES: >-
         {"repo/mock": "/opt/shared/butler.yaml"}

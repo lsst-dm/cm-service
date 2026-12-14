@@ -275,7 +275,14 @@ class HTCondorConfiguration(BaseModel):
 
     launcher_authn_method: Literal["FS_REMOTE", "IDTOKENS"] = Field(
         description="Secure client authn method used by an HTCondor Launcher",
-        default="FS_REMOTE",
+        default="IDTOKENS",
+        exclude=True,
+    )
+
+    launcher_authn_directory: str = Field(
+        description="Secure authn directory to use with the launcher; "
+        "either the token directory or the fs-remote directory.",
+        default="/etc/htcondor/tokens.d",
         exclude=True,
     )
 
@@ -283,12 +290,14 @@ class HTCondorConfiguration(BaseModel):
         description="Identity to use with Launcher token request",
         default=None,
         exclude=True,
+        deprecated="htcondor tokens are read from vault, not an api",
     )
 
     launcher_token_duration: int = Field(
         description="Token validity in seconds",
         default=3_600,
         exclude=True,
+        deprecated="htcondor tokens are read from vault, not an api",
     )
 
     launcher_job_architecture: Literal["X86_64", "AARCH64"] | None = Field(
