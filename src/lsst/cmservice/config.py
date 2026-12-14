@@ -286,20 +286,6 @@ class HTCondorConfiguration(BaseModel):
         exclude=True,
     )
 
-    launcher_authn_identity: str | None = Field(
-        description="Identity to use with Launcher token request",
-        default=None,
-        exclude=True,
-        deprecated="htcondor tokens are read from vault, not an api",
-    )
-
-    launcher_token_duration: int = Field(
-        description="Token validity in seconds",
-        default=3_600,
-        exclude=True,
-        deprecated="htcondor tokens are read from vault, not an api",
-    )
-
     launcher_job_architecture: Literal["X86_64", "AARCH64"] | None = Field(
         description="Target architecture to set for launcher job submissions",
         default=None,
