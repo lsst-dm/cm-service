@@ -5,7 +5,6 @@ messages with JMESpath query filters.
 """
 
 import json
-from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any, cast
 
 import anyio
@@ -47,15 +46,11 @@ class KafkaDispatcher:
         self.sessionmaker = db_manager.sessionmaker
         self.handler = handler
 
-    async def new_context(self, message: Message) -> AsyncGenerator[KafkaDispatchContext]:
-        """Factory for new context objects used by the dispatcher."""
-        yield KafkaDispatchContext(sessionmaker=self.sessionmaker, subject=message)
-
     async def dispatch(self, message: Message) -> KafkaDispatchContext:
         """Dispatch the message with a context object for managing database
         sessions and synchronization events.
         """
-        context = await anext(self.new_context(message))
+        context = KafkaDispatchContext(sessionmaker=self.sessionmaker, subject=message)
         try:
             with anyio.fail_after(self.timeout):
                 await self(context)
