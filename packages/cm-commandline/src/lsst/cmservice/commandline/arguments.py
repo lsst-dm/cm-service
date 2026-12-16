@@ -30,15 +30,21 @@ def preprocess_campaign_name(ctx: TypedContext, campaign: str | None) -> str | N
 class CampaignName:
     """An argument representing a campaign name that may be used by multiple
     commands.
+
+    `Required` and `Optional` are positional arguments that fall back to the
+    ``CM_CAMPAIGN`` environment variable. `Option` is a ``--campaign`` option
+    that does not, for commands where an inherited campaign would silently
+    narrow the command's scope.
     """
 
-    _config = {
-        "envvar": "CM_CAMPAIGN",
-        "callback": preprocess_campaign_name,
-        "help": "A campaign name that is coerced into a UUID, or a UUID",
-    }
-    Required = Annotated[str, typer.Argument(**_config)]
-    Optional = Annotated[str | None, typer.Argument(**_config)]
+    _help = "A campaign name that is coerced into a UUID, or a UUID"
+    Required = Annotated[
+        str, typer.Argument(envvar="CM_CAMPAIGN", callback=preprocess_campaign_name, help=_help)
+    ]
+    Optional = Annotated[
+        str | None, typer.Argument(envvar="CM_CAMPAIGN", callback=preprocess_campaign_name, help=_help)
+    ]
+    Option = Annotated[str | None, typer.Option(callback=preprocess_campaign_name, help=_help)]
 
 
 campaign_status = Annotated[

@@ -2,6 +2,7 @@
 
 from collections.abc import Generator
 from contextlib import contextmanager
+from typing import Any
 from uuid import uuid4
 
 import typer
@@ -12,6 +13,9 @@ from .logging import LOGGER
 from .models import TypedContext
 
 logger = LOGGER.bind(module=__name__)
+
+PAGE_SIZE = 100
+"""Maximum page size allowed by the CM Service collection APIs."""
 
 
 @contextmanager
@@ -52,3 +56,35 @@ def http_client(ctx: TypedContext) -> Generator[Client]:
             # of letting the command continue after the client context
             logger.error(e)
             raise typer.Exit(1) from e
+
+
+def fetch_all_pages(client: Client, url: str) -> list[dict[str, Any]]:
+    """Fetch every page of a paginated collection API.
+
+    Parameters
+    ----------
+    client : Client
+        An HTTP client for the CM Service API.
+    url : str
+        The URL of the paginated collection.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        Every element of the collection, in the order the API returns them.
+
+    Raises
+    ------
+    httpx2.HTTPStatusError
+        If any page request fails.
+    """
+    elements: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        r = client.get(url, params={"offset": offset, "limit": PAGE_SIZE})
+        r.raise_for_status()
+        page = r.json()
+        elements.extend(page)
+        if len(page) < PAGE_SIZE:
+            return elements
+        offset += PAGE_SIZE

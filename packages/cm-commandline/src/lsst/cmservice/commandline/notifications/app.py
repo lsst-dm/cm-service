@@ -14,7 +14,7 @@ console = Console()
 
 
 @app.command(name="list")
-def list(
+def list_(
     ctx: TypedContext,
 ) -> None:
     """List current notification labels"""

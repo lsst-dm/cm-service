@@ -1,5 +1,6 @@
 # ruff: noqa: ERA001
 
+import json
 import sys
 from time import sleep
 from typing import Annotated
@@ -18,7 +19,7 @@ from lsst.cmservice.models.db.campaigns import CampaignSummary
 from lsst.cmservice.models.lib.timestamp import iso_timestamp
 
 from .. import arguments, formatters, options
-from ..client import http_client
+from ..client import fetch_all_pages, http_client
 from ..loader.app import load_from_yaml
 from ..models import TypedContext
 from .formatters import as_audit_table
@@ -27,27 +28,26 @@ app = typer.Typer()
 console = Console()
 
 
-@app.command()
-def list(ctx: TypedContext, *, limit: options.limit = 10) -> None:
+@app.command(name="list")
+def list_(ctx: TypedContext) -> None:
     """list campaigns"""
     output_format = formatters.Formatters[ctx.obj.output_format]
     with http_client(ctx) as client:
         try:
-            r = client.get("/campaigns/", params={"limit": limit})
-            r.raise_for_status()
+            campaigns = fetch_all_pages(client, "/campaigns/")
         except Exception as e:
             print(e)
             sys.exit(1)
 
     match output_format:
         case formatters.Formatters.table:
-            t = formatters.as_table(r.json())
+            t = formatters.as_table(campaigns)
             Console().print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(r.text))
+            Console().print(pretty(json.dumps(campaigns)))
         case formatters.Formatters.yaml:
-            print(r.text)
+            print(json.dumps(campaigns))
 
 
 @app.command(name="new")
