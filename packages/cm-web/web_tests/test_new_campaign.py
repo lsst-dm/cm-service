@@ -5,7 +5,7 @@ cannot see or operate; these tests cover the rest of the page.
 """
 
 import asyncio
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from uuid import uuid5
 
 import pytest
@@ -25,6 +25,7 @@ from .interactions import (
     click,
     eventually,
     node_cards,
+    notifications,
     open_dialogs,
     open_drawer,
     wait_for_navigation,
@@ -130,6 +131,53 @@ async def test_manifests_seeded_from_library(user: User, cm_api: FakeCMService) 
 
     await open_new_campaign(user)
     assert manifest_cards(user) == {"w_latest": "LSST", "htcondor": "WMS"}
+
+
+def missing_manifest_warnings(user: User) -> list[ui.notification]:
+    """The page's warnings about missing mandatory manifest kinds."""
+    return [n for n in notifications(user) if "mandatory kinds" in n.message]
+
+
+async def test_missing_mandatory_manifests_warning(user: User, cm_api: FakeCMService) -> None:
+    """The page warns, until dismissed, about each mandatory manifest kind
+    that the library has no default for.
+    """
+    cm_api.add_manifest(
+        "lsst",
+        "w_latest",
+        spec={"lsst_version": "w_latest", "lsst_distrib_dir": "/path/to/lsst/distrib/w_latest"},
+        default=True,
+    )
+    cm_api.add_manifest("wms", "htcondor", spec={"batch_system": "htcondor"}, default=True)
+    cm_api.add_manifest("site", "slac", spec={"facility": "SLAC"})
+
+    await open_new_campaign(user)
+    (warning,) = await eventually(lambda: missing_manifest_warnings(user), lambda w: len(w) == 1)
+    named_kinds = {k for k in ("lsst", "butler", "wms", "site", "bps") if k in warning.message}
+    assert named_kinds == {"butler", "site", "bps"}
+    assert warning.type == "warning"
+    # a timeout of 0 means the notification stays until it is dismissed
+    assert warning.timeout == 0
+    assert warning.close_button
+
+
+async def test_no_warning_with_all_mandatory_manifests(user: User, cm_api: FakeCMService) -> None:
+    """The page does not warn when the library has a default manifest of
+    every mandatory kind.
+    """
+    specs: dict[str, dict[str, Any]] = {
+        "lsst": {"lsst_version": "w_latest", "lsst_distrib_dir": "/path/to/lsst/distrib/w_latest"},
+        "butler": {"repo": "/repo/main", "collections": {"campaign_input": ["LSSTCam/defaults"]}},
+        "wms": {"batch_system": "htcondor"},
+        "site": {"facility": "SLAC"},
+        "bps": {},
+    }
+    for kind, spec in specs.items():
+        cm_api.add_manifest(kind, f"default_{kind}", spec=spec, default=True)
+
+    await open_new_campaign(user)
+    assert len(manifest_cards(user)) == 5
+    assert missing_manifest_warnings(user) == []
 
 
 MANIFEST_KINDS = sorted(set(KIND_TO_SPEC) - {"step"})
