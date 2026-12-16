@@ -87,3 +87,27 @@ def describe_manifest(ctx: TypedContext, manifest_id: Annotated[str, typer.Argum
             Console().print(pretty(r.text))
         case formatters.Formatters.yaml:
             print(r.text)
+
+
+@app.command(name="set-default")
+def set_default_manifest(ctx: TypedContext, manifest_id: Annotated[str, typer.Argument(parser=UUID)]) -> None:
+    """Set a manifest as the default of its kind within its namespace.
+
+    Any previous default manifest of the same kind in the namespace is no
+    longer the default.
+    """
+    with http_client(ctx) as client:
+        try:
+            r = client.get(f"/manifests/{manifest_id}")
+            r.raise_for_status()
+            manifest = r.json()
+            r = client.put(
+                f"/campaigns/{manifest['namespace']}/manifests/{manifest['kind']}/default",
+                params={"manifest-id": manifest["id"]},
+            )
+            r.raise_for_status()
+        except Exception as e:
+            print(e)
+            sys.exit(1)
+
+    print(f"Manifest {manifest['name']} ({manifest['id']}) is now the default {manifest['kind']} manifest.")
