@@ -10,6 +10,7 @@ from ..models import TypedContext
 from .loader import StrictModeViolationError, load_selected_file
 
 app = typer.Typer()
+console = Console()
 
 
 @app.command(name="yaml")
@@ -37,4 +38,4 @@ def load_from_yaml(
         for k, v in headers.items():
             table.add_row(k, v)
 
-        Console().print(table)
+        console.print(table)

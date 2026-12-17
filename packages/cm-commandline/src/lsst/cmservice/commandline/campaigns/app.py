@@ -7,7 +7,6 @@ from typing import Annotated
 
 import typer
 from httpx2 import HTTPError, codes
-from rich import print
 from rich.console import Console
 from rich.highlighter import JSONHighlighter
 from rich.pretty import pprint
@@ -36,18 +35,18 @@ def list_(ctx: TypedContext) -> None:
         try:
             campaigns = fetch_all_pages(client, "/campaigns/")
         except Exception as e:
-            print(e)
+            console.print(e)
             sys.exit(1)
 
     match output_format:
         case formatters.Formatters.table:
             t = formatters.as_table(campaigns)
-            Console().print(t)
+            console.print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(json.dumps(campaigns)))
+            console.print(pretty(json.dumps(campaigns)))
         case formatters.Formatters.yaml:
-            print(json.dumps(campaigns))
+            console.print(json.dumps(campaigns))
 
 
 @app.command(name="new")
@@ -72,12 +71,12 @@ def new_campaign(
     match output_format:
         case formatters.Formatters.table:
             t = formatters.as_table([r.json()])
-            Console().print(t)
+            console.print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(r.text))
+            console.print(pretty(r.text))
         case formatters.Formatters.yaml:
-            print(r)
+            console.print(r.text)
 
 
 @app.command(name="describe")
@@ -378,7 +377,7 @@ def audit_campaign(
             r = client.get("/audit/", params=params)
             r.raise_for_status()
         except HTTPError as e:
-            print(e)
+            console.print(e)
             raise typer.Exit(1)
 
     match output_format:
@@ -391,9 +390,9 @@ def audit_campaign(
             console.print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(r.text))
+            console.print(pretty(r.text))
         case formatters.Formatters.yaml:
-            print(r.text)
+            console.print(r.text)
 
 
 @app.command(name="delete")
