@@ -110,7 +110,8 @@ class CampaignEditPage(CMPage[CampaignPageModel]):
                 ui.input(label="Name Format")
                 .props('input-class="font-mono"')
                 .tooltip(
-                    "A `strftime` format string for appending runtime tokens to generated campaign names."
+                    "A format string for appending runtime tokens to generated campaign names, using "
+                    "`strftime` codes and/or `${{ expression }}` variables."
                 )
             )
 
