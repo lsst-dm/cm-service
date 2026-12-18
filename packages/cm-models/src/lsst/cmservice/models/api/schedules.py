@@ -50,7 +50,12 @@ class ScheduleConfiguration(ManifestSpec):
     )
     name_format: str = Field(
         default="%Y%m%d",
-        description="A datetime format string used to format the nonce added to the campaign name.",
+        description=(
+            "A format string for the nonce added to the campaign name, which may use `${{ expression }}` "
+            "variables from the schedule's expressions as well as datetime (`strftime`) format codes. "
+            "An empty nonce adds nothing to the campaign name."
+        ),
+        examples=["%Y%m%d", "${{ day_obs }}", "${{ day_obs }}_%H%M"],
     )
     cron: str = Field(
         default="0 0 1-7 * SUN",

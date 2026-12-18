@@ -170,9 +170,19 @@ async def build_sandbox_and_render_templates[T: ManifestTemplateBase](
 
         match template.kind:
             case ManifestKind.campaign:
-                # Set the campaign *name* according to the schedule config
-                campaign_name_nonce = now_utc().strftime(context.name_format)
-                campaign_name = f"{template_dict['metadata']['name']}_{campaign_name_nonce}"
+                # Set the campaign *name* according to the schedule config: the
+                # name format is rendered with the same values as the templates
+                # and then formatted as a datetime format string, and an empty
+                # nonce leaves the campaign name unchanged
+                try:
+                    name_format = sandbox.from_string(context.name_format).render()
+                except TemplateError as e:
+                    raise ManifestRenderingError(
+                        "Could not render name format; check variable and filter names."
+                    ) from e
+                campaign_name = template_dict["metadata"]["name"]
+                if campaign_name_nonce := now_utc().strftime(name_format):
+                    campaign_name = f"{campaign_name}_{campaign_name_nonce}"
                 template_dict["metadata"]["name"] = campaign_name
                 # Record the values used to render the templates as provenance
                 template_dict["metadata"]["values"] = to_jsonable_python(values, fallback=str)

@@ -11,10 +11,11 @@ from uuid import uuid4
 import pytest
 from httpx2 import AsyncClient, codes
 
-from lsst.cmservice.common.templates import build_sandbox_and_render_templates
+from lsst.cmservice.common.templates import ManifestRenderingError, build_sandbox_and_render_templates
 from lsst.cmservice.models.api.schedules import ScheduleConfiguration
 from lsst.cmservice.models.db.campaigns import Campaign, Manifest
 from lsst.cmservice.models.db.schedules import CreateManifestTemplate
+from lsst.cmservice.models.enums import ManifestKind
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 """All tests in this module will run in the same event loop."""
@@ -234,3 +235,52 @@ async def test_modify_existing_template(aclient: AsyncClient) -> None:
     assert z.status_code == codes.OK
     audit = z.json()[0]
     assert "_aux" in audit["context"]["diff"]
+
+
+CAMPAIGN_TEMPLATE = dedent("""\
+    apiVersion: "io.lsst.cmservice/v1"
+    kind: "campaign"
+    metadata:
+        name: ap_daytime
+    spec: {}
+""")
+
+NAME_FORMAT_EXPRESSIONS = {"day_obs": "'20261217'"}
+
+
+@pytest.mark.parametrize(
+    ("name_format", "overrides", "expected"),
+    [
+        ("%Y", None, r"ap_daytime_\d{4}"),
+        ("${{ day_obs }}", None, r"ap_daytime_20261217"),
+        ("${{ day_obs }}_%H%M", None, r"ap_daytime_20261217_\d{4}"),
+        ("${{ day_obs }}", {"day_obs": "20261201"}, r"ap_daytime_20261201"),
+        ("", None, r"ap_daytime"),
+    ],
+    ids=["strftime", "expression", "mixed", "override", "empty"],
+)
+async def test_name_format(name_format: str, overrides: dict | None, expected: str) -> None:
+    """Test that the name format is rendered with the schedule's expressions
+    and any overrides, then formatted as a datetime format string, and that
+    an empty nonce leaves the campaign name unchanged.
+    """
+    context = ScheduleConfiguration(expressions=NAME_FORMAT_EXPRESSIONS, name_format=name_format)
+    template = CreateManifestTemplate(
+        name="A", kind=ManifestKind.campaign, manifest=CAMPAIGN_TEMPLATE, schedule_id=uuid4()
+    )
+    x = await build_sandbox_and_render_templates(context, [template], overrides=overrides)
+
+    assert isinstance(x[0], Campaign)
+    assert re.fullmatch(expected, x[0].name)
+
+
+async def test_name_format_rendering_error() -> None:
+    """Test that a name format that cannot be rendered raises a rendering
+    error.
+    """
+    context = ScheduleConfiguration(name_format="${{ day_obs | no_such_filter }}")
+    template = CreateManifestTemplate(
+        name="A", kind=ManifestKind.campaign, manifest=CAMPAIGN_TEMPLATE, schedule_id=uuid4()
+    )
+    with pytest.raises(ManifestRenderingError, match="name format"):
+        await build_sandbox_and_render_templates(context, [template])
