@@ -572,7 +572,7 @@ spec:
   cron: "0 0 * * 4"  # Thursdays at 0000Z
   expressions:
     today: "datetime.now(timezone.utc)"
-    sasquatch_timestamp: "datetime.now(timezone.utc).strftime('%Y%m%dT000000Z')"
-    weekly: "'w_20YY_WW'"
-    ticket: "'DM-ZZZZZ'"
+    sasquatch_timestamp: "'20261224T000000Z'"
+    weekly: "'w_2026_52'"
+    ticket: "'DM-57527'"
   name_format: "%s"
