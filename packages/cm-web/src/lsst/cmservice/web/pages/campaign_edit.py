@@ -28,7 +28,7 @@ from ..components.dialog import EditorContext, NewManifestEditorDialog, NewStepE
 from ..components.expression import ExpressionEditorDialog
 from ..lib.canvas import nx_to_flow
 from ..lib.client_factory import CLIENT_FACTORY
-from ..lib.enum import MANIFEST_KIND_ICONS
+from ..lib.enum import MANDATORY_MANIFEST_KINDS, MANIFEST_KIND_ICONS
 from ..lib.models import STEP_MANIFEST_TEMPLATE
 from ..settings import settings
 from .common import CMPage, CMPageData
@@ -62,6 +62,11 @@ class CampaignEditPage(CMPage[CampaignPageModel]):
     No objects are written to the database until the SAVE button in the
     menu drawer is used. Alternately, the EXPORT button will allow a down-
     load of the campaign in YAML format.
+    """
+
+    missing_manifest_kinds: frozenset[str] = frozenset()
+    """Mandatory manifest kinds for which the library has no default, about
+    which the page warns when rendered.
     """
 
     def initialize_model(self) -> None:
@@ -593,6 +598,22 @@ class CampaignEditPage(CMPage[CampaignPageModel]):
             return "Name must be unique by kind in the campaign"
         return None
 
+    async def render(self) -> None:
+        """Render the page, then warn about any mandatory manifest kinds that
+        are missing from the campaign.
+        """
+        await super().render()
+        if self.missing_manifest_kinds:
+            ui.notification(
+                "The library has no default manifest for these mandatory kinds: "
+                f"{', '.join(self.missing_manifest_kinds)}. Add a manifest of each kind to the "
+                "campaign.",
+                type="warning",
+                timeout=None,
+                close_button="Dismiss",
+                multi_line=True,
+            )
+
     async def setup(self, client_: AsyncClient | None = None) -> Any:
         """Async method called at page creation. Subpages can override this
         method to perform data loading/prep, etc., before calling render().
@@ -614,6 +635,9 @@ class CampaignEditPage(CMPage[CampaignPageModel]):
                 },
                 "spec": manifest["spec"],
             }
+
+        seeded_kinds = {m["kind"] for m in self.model.manifests.values()}
+        self.missing_manifest_kinds = MANDATORY_MANIFEST_KINDS - seeded_kinds
 
         self.campaign_name = "new_campaign"
         # fetch the available notification labels
@@ -784,7 +808,7 @@ class CampaignClonePage(CampaignEditPage):
             ),
         )
 
-        mandatory_manifests = {"bps", "lsst", "butler", "wms", "site"}
+        mandatory_manifests = set(MANDATORY_MANIFEST_KINDS)
         for manifest in sorted(data["manifests"], key=itemgetter("version"), reverse=True):
             # Manifests for the cloned campaign are reset to version 1 and add-
             # ed to the page's model. The original manifest ID is kept to track

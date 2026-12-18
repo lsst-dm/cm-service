@@ -57,6 +57,9 @@ class StatusDecorators(StatusDecorator, enum.Enum):
     accepted = ("verified", Palette.GREEN.dark)
 
 
+MANDATORY_MANIFEST_KINDS: frozenset[str] = frozenset({"lsst", "butler", "wms", "site", "bps"})
+"""Manifest kinds a campaign must have; an artifact manifest is optional."""
+
 MANIFEST_KIND_ICONS: dict[str, str] = {
     "artifact": "file_present",
     "lsst": "code",

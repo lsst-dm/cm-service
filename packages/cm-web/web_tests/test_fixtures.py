@@ -55,6 +55,16 @@ async def test_get_default_library_manifest(cm_api: FakeCMService) -> None:
     assert [m["kind"] for m in manifests] == ["lsst"]
 
 
+async def test_default_is_a_name_on_kind_route(cm_api: FakeCMService, client_factory: ClientFactory) -> None:
+    """Test that the kind route treats a trailing ``default`` as a manifest
+    name rather than selecting the default manifest, as the API does.
+    """
+    cm_api.add_manifest("lsst", "w_latest", spec={}, default=True)
+    async with client_factory.aclient() as aclient:
+        r = await aclient.get(f"/campaigns/{DEFAULT_NAMESPACE}/manifest/lsst/default")
+    assert r.status_code == codes.NOT_FOUND
+
+
 async def test_writes_must_be_mocked(cm_api: FakeCMService) -> None:
     campaign = cm_api.add_campaign("narcissus", configuration={"notification_labels": ["mother"]})
 

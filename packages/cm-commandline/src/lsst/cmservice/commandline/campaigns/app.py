@@ -1,12 +1,12 @@
 # ruff: noqa: ERA001
 
+import json
 import sys
 from time import sleep
 from typing import Annotated
 
 import typer
 from httpx2 import HTTPError, codes
-from rich import print
 from rich.console import Console
 from rich.highlighter import JSONHighlighter
 from rich.pretty import pprint
@@ -18,7 +18,7 @@ from lsst.cmservice.models.db.campaigns import CampaignSummary
 from lsst.cmservice.models.lib.timestamp import iso_timestamp
 
 from .. import arguments, formatters, options
-from ..client import http_client
+from ..client import fetch_all_pages, http_client
 from ..loader.app import load_from_yaml
 from ..models import TypedContext
 from .formatters import as_audit_table
@@ -27,27 +27,26 @@ app = typer.Typer()
 console = Console()
 
 
-@app.command()
-def list(ctx: TypedContext, *, limit: options.limit = 10) -> None:
+@app.command(name="list")
+def list_(ctx: TypedContext) -> None:
     """list campaigns"""
     output_format = formatters.Formatters[ctx.obj.output_format]
     with http_client(ctx) as client:
         try:
-            r = client.get("/campaigns/", params={"limit": limit})
-            r.raise_for_status()
+            campaigns = fetch_all_pages(client, "/campaigns/")
         except Exception as e:
-            print(e)
+            console.print(e)
             sys.exit(1)
 
     match output_format:
         case formatters.Formatters.table:
-            t = formatters.as_table(r.json())
-            Console().print(t)
+            t = formatters.as_table(campaigns)
+            console.print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(r.text))
+            console.print(pretty(json.dumps(campaigns)))
         case formatters.Formatters.yaml:
-            print(r.text)
+            console.print(json.dumps(campaigns))
 
 
 @app.command(name="new")
@@ -72,12 +71,12 @@ def new_campaign(
     match output_format:
         case formatters.Formatters.table:
             t = formatters.as_table([r.json()])
-            Console().print(t)
+            console.print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(r.text))
+            console.print(pretty(r.text))
         case formatters.Formatters.yaml:
-            print(r)
+            console.print(r.text)
 
 
 @app.command(name="describe")
@@ -378,7 +377,7 @@ def audit_campaign(
             r = client.get("/audit/", params=params)
             r.raise_for_status()
         except HTTPError as e:
-            print(e)
+            console.print(e)
             raise typer.Exit(1)
 
     match output_format:
@@ -391,9 +390,9 @@ def audit_campaign(
             console.print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(r.text))
+            console.print(pretty(r.text))
         case formatters.Formatters.yaml:
-            print(r.text)
+            console.print(r.text)
 
 
 @app.command(name="delete")

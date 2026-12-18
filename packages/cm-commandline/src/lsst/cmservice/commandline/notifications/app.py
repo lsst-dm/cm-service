@@ -2,7 +2,6 @@ import json
 from typing import Annotated
 
 import typer
-from rich import print
 from rich.console import Console
 from rich.highlighter import JSONHighlighter
 
@@ -14,7 +13,7 @@ console = Console()
 
 
 @app.command(name="list")
-def list(
+def list_(
     ctx: TypedContext,
 ) -> None:
     """List current notification labels"""
@@ -25,12 +24,12 @@ def list(
     match output_format:
         case formatters.Formatters.table:
             t = formatters.as_table(labels)
-            Console().print(t)
+            console.print(t)
         case formatters.Formatters.json:
             pretty = JSONHighlighter()
-            Console().print(pretty(json.dumps(labels)))
+            console.print(pretty(json.dumps(labels)))
         case formatters.Formatters.yaml:
-            print(json.dumps(labels))
+            console.print(json.dumps(labels))
 
 
 @app.command(name="delete")

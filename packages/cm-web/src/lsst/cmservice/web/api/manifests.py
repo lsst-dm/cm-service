@@ -18,10 +18,12 @@ async def get_one_manifest(
     # Default URL when manifest id is used
     url = f"/manifests/{id}"
 
-    if kind is not None:
+    if kind is not None and default:
+        # The default manifest of a kind has a dedicated route, which responds
+        # with a null body when the namespace has no default of that kind.
+        url = f"/campaigns/{namespace}/manifests/{kind}/default"
+    elif kind is not None:
         url = f"/campaigns/{namespace}/manifest/{kind}"
-        if default:
-            url += "/default"
         if name is not None:
             url += f"/{name}"
             if version is not None:
@@ -32,6 +34,8 @@ async def get_one_manifest(
         if r.status_code == codes.NOT_FOUND:
             return None
         r.raise_for_status()
+        if default and r.json() is None:
+            return None
         return r
 
 

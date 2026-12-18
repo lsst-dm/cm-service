@@ -4,45 +4,33 @@
 apiVersion: io.lsst.cmservice/v1
 kind: lsst
 metadata:
-  name: slac_w_latest_dev
+  name: slac_w_latest
   namespace: dda54a0c-6878-5c95-ac4f-007f6808049e
   version: 0
+  default: true
   labels:
     site: slac
-    environment: dev
+    environment: production
     track: weekly
 spec:
-  artifact_path: /sdf/group/rubin/shared/campaigns/users/usdf-cm-dev
+  artifact_path: /sdf/group/rubin/shared/campaigns/users/usdf-cm
   lsst_version: w_latest
   lsst_distrib_dir: /sdf/group/rubin/sw/w_latest
-# ---
-# apiVersion: io.lsst.cmservice/v1
-# kind: lsst
-# metadata:
-#   name: usdf_w_latest
-#   namespace: dda54a0c-6878-5c95-ac4f-007f6808049e
-#   version: 0
-#   labels:
-#     site: usdf
-#     environment: prod
-#     track: weekly
-# spec:
-#   artifact_path: /sdf/group/rubin/shared/campaigns/users/usdf-cm
-#   lsst_version: w_latest
-#   lsst_distrib_dir: /sdf/group/rubin/sw/w_latest
 ---
 apiVersion: io.lsst.cmservice/v1
 kind: butler
 metadata:
-  name: repo_main_lsstcam_defaults
+  name: main_future_lsstcam_defaults
   namespace: dda54a0c-6878-5c95-ac4f-007f6808049e
   version: 0
+  default: true
   labels:
     site: slac
     instrument: lsstcam
     embargo: "false"
+    image_format: future
 spec:
-  repo: "/repo/main"
+  repo: main_future
   predicates:
     - instrument='LSSTCam'
     - skymap='lsst_cells_v2'
@@ -57,51 +45,54 @@ metadata:
   name: slac_htcondor
   namespace: dda54a0c-6878-5c95-ac4f-007f6808049e
   version: 0
+  default: true
   labels:
     wms: htcondor
     site: slac
 spec:
   batch_system: "htcondor"
   service_class: "lsst.ctrl.bps.htcondor.HTCondorService"
-  batch_name: "usdf-cm-dev"
+  batch_name: "usdf-cm"
   request_cpus: "1"
   request_mem: "1024M"
   request_disk: "10240K"
   auto_provision: false
   provisioned_node_count: 10
-  provisioned_max_wall_time: "0-1:0:0"
+  provisioned_max_wall_time: "2-0:0:0"
   provisioned_idle_time: 900
   provisioned_check_interval: 600
 ---
 apiVersion: io.lsst.cmservice/v1
 kind: site
 metadata:
-  name: slac_lsstcam_dev
+  name: slac_lsstcam
   namespace: dda54a0c-6878-5c95-ac4f-007f6808049e
   version: 0
+  default: true
   labels:
     site: slac
     instrument: lsstcam
-    deployment: development
+    deployment: production
 spec:
   facility: "SLAC"
   include_files:
     - "${DRP_PIPE_DIR}/bps/caching/LSSTCam/usdf/DRP-caching.yaml"
   provisioned_platform: "s3df"
   provisioned_queue: "milano"
-  provisioned_account_group: "rubin:developers"
-  botocore_config_file: "/sdf/home/l/lsstsvc1/.lsst/aws-config.cmservice-dev.ini"
-  botocore_credentials_file: "/sdf/home/l/lsstsvc1/.lsst/aws-credentials.cmservice-dev.ini"
-  lsst_db_auth_file: "/sdf/home/l/lsstsvc1/.lsst/db-auth.cmservice-dev.yaml"
-  lsst_data_repos_file: "/sdf/home/l/lsstsvc1/.lsst/data-repos.cmservice-dev.yaml"
+  provisioned_account_group: "rubin:production"
+  botocore_config_file: "/sdf/home/l/lsstsvc1/.lsst/aws-config.cmservice.ini"
+  botocore_credentials_file: "/sdf/home/l/lsstsvc1/.lsst/aws-credentials.cmservice.ini"
+  lsst_db_auth_file: "/sdf/home/l/lsstsvc1/.lsst/db-auth.cmservice.yaml"
+  lsst_data_repos_file: "/sdf/home/l/lsstsvc1/.lsst/data-repos.cmservice.yaml"
   remote_user_home: "/sdf/home/l/lsstsvc1"
 ---
 apiVersion: io.lsst.cmservice/v1
 kind: bps
 metadata:
-  name: bps_slac
+  name: slac_bps
   namespace: dda54a0c-6878-5c95-ac4f-007f6808049e
   version: 0
+  default: true
   labels:
     site: slac
 spec:

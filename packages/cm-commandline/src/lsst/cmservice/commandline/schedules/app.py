@@ -16,7 +16,7 @@ from rich.table import Table
 from rich.text import Text
 
 from .. import arguments
-from ..client import http_client
+from ..client import fetch_all_pages, http_client
 from ..models import TypedContext
 from . import arguments as schedule_arguments
 from . import formatters
@@ -31,23 +31,13 @@ def list_schedules(
     ctx: TypedContext,
 ) -> None:
     """List current schedules."""
-    page_size = 100
-    schedules: list[dict] = []
     with http_client(ctx) as client:
-        offset = 0
-        while True:
-            try:
-                r = client.get("/schedules/", params={"limit": page_size, "offset": offset})
-                r.raise_for_status()
-            except HTTPStatusError as e:
-                console.print(e)
-                console.print(e.response.text)
-                sys.exit(1)
-            page: list[dict] = r.json()
-            schedules.extend(page)
-            if len(page) < page_size:
-                break
-            offset += page_size
+        try:
+            schedules = fetch_all_pages(client, "/schedules/")
+        except HTTPStatusError as e:
+            console.print(e)
+            console.print(e.response.text)
+            sys.exit(1)
 
     summaries = [formatters.schedule_summary(s) for s in schedules]
 

@@ -55,33 +55,33 @@ def load_selected_file(
     headers: Headers | None = None
 
     with http_client(ctx) as client:
-        for yaml in yaml_to_json(yaml_string, strict=strict):
+        for yaml_ in yaml_to_json(yaml_string, strict=strict):
             capture_headers = False
-            match yaml["kind"]:
+            match yaml_["kind"]:
                 case "campaign":
                     uri = "/campaigns/"
-                    yaml["metadata"]["name"] = yaml["metadata"]["name"] if campaign is None else campaign
+                    yaml_["metadata"]["name"] = yaml_["metadata"]["name"] if campaign is None else campaign
                     capture_headers = True
                 case "node":
                     uri = "/nodes/"
-                    yaml["metadata"]["namespace"] = (
-                        yaml["metadata"]["namespace"] if campaign is None else ctx.obj.campaign_id
+                    yaml_["metadata"]["namespace"] = (
+                        yaml_["metadata"]["namespace"] if campaign is None else ctx.obj.campaign_id
                     )
                 case "edge":
                     uri = "/edges/"
-                    yaml["metadata"]["namespace"] = (
-                        yaml["metadata"]["namespace"] if campaign is None else ctx.obj.campaign_id
+                    yaml_["metadata"]["namespace"] = (
+                        yaml_["metadata"]["namespace"] if campaign is None else ctx.obj.campaign_id
                     )
                 case "notification_label":
                     uri = "/notifications/"
                 case _:
                     uri = "/manifests/"
-                    yaml["metadata"]["namespace"] = (
-                        yaml["metadata"]["namespace"] if campaign is None else ctx.obj.campaign_id
+                    yaml_["metadata"]["namespace"] = (
+                        yaml_["metadata"]["namespace"] if campaign is None else ctx.obj.campaign_id
                     )
 
             try:
-                r = client.post(uri, json=yaml)
+                r = client.post(uri, json=yaml_)
                 r.raise_for_status()
                 if capture_headers:
                     headers = r.headers

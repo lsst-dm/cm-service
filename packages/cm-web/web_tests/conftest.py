@@ -445,6 +445,10 @@ class FakeCMService:
             path__regex=rf"{campaign}/manifest/(?P<kind>[^/]+)(?P<rest>(/[^/]+)*)$",
             name="campaign_manifest",
         ).mock(side_effect=self._campaign_manifest)
+        r.get(
+            path__regex=rf"{campaign}/manifests/(?P<kind>[^/]+)/default$",
+            name="campaign_default_manifest",
+        ).mock(side_effect=self._campaign_default_manifest)
         r.get(path__regex=r"/manifests/(?P<manifest_id>[^/]+)$", name="manifest").mock(
             side_effect=self._manifest
         )
@@ -576,20 +580,25 @@ class FakeCMService:
             logs = [log for log in logs if log["metadata"].get("request_id") == request_id]
         return Response(codes.OK, json=logs)
 
-    def _campaign_manifest(self, request: Request, campaign_id: str, kind: str, rest: str) -> Response:
-        """Manifest lookup by kind, optionally followed by ``/default`` or by
-        ``/{name}[/{version}]``, returning the latest matching version.
-        """
+    def _manifest_candidates(self, campaign_id: str, kind: str) -> list[dict]:
+        """Return the manifests of a kind in a campaign's namespace."""
         # Library manifests live in the default namespace, which is not one of
         # the fake's campaigns.
         campaign = self._find_campaign(campaign_id)
         namespace = campaign["id"] if campaign is not None else campaign_id
-        candidates = [m for m in self.manifests.values() if m["namespace"] == namespace and m["kind"] == kind]
+        return [m for m in self.manifests.values() if m["namespace"] == namespace and m["kind"] == kind]
+
+    def _campaign_manifest(self, request: Request, campaign_id: str, kind: str, rest: str) -> Response:
+        """Manifest lookup by kind, optionally followed by
+        ``/{name}[/{version}]``, returning the latest matching version.
+
+        As in the API, a single segment after the kind is always a name, so
+        ``/default`` looks for a manifest named "default".
+        """
+        candidates = self._manifest_candidates(campaign_id, kind)
         match rest.strip("/").split("/"):
             case [""]:
                 pass
-            case ["default"]:
-                candidates = [m for m in candidates if m["default"]]
             case [name]:
                 candidates = [m for m in candidates if m["name"] == name]
             case [name, version]:
@@ -597,6 +606,16 @@ class FakeCMService:
         if not candidates:
             return self._not_found()
         return Response(codes.OK, json=max(candidates, key=lambda m: m["version"]))
+
+    def _campaign_default_manifest(self, request: Request, campaign_id: str, kind: str) -> Response:
+        """Return the default manifest of a kind, or a null body if there is
+        none, as the API does.
+        """
+        defaults = [m for m in self._manifest_candidates(campaign_id, kind) if m["default"]]
+        if defaults:
+            return Response(codes.OK, json=defaults[0])
+        # httpx sends no body for `json=None`, where the API sends `null`
+        return Response(codes.OK, content=b"null", headers={"Content-Type": "application/json"})
 
     def _manifest(self, request: Request, manifest_id: str) -> Response:
         if (manifest := self.manifests.get(manifest_id)) is None:
