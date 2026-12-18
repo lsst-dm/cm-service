@@ -23,6 +23,7 @@ class Features(IntFlag):
     MOCK_BUTLER = auto()
     SCHEDULER = auto()
     STORE_FSM = auto()
+    ENABLE_PANDA = auto()
 
 
 class EnabledFeatures(BaseSettings):

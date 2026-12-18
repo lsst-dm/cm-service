@@ -14,7 +14,6 @@ from .common.daemon_v2 import DaemonContext
 from .common.daemon_v2 import daemon_iteration as daemon_iteration_v2
 from .common.flags import Features
 from .common.logging import LOGGER, LoggingMiddleware
-from .common.panda import get_panda_token
 from .common.scheduler import Scheduler
 from .config import config
 from .db.session import db_session_dependency
@@ -28,10 +27,13 @@ logger = LOGGER.bind(module=__name__)
 async def lifespan(app: FastAPI) -> AsyncGenerator:
     # start
     logger.debug("=== LIFESPAN START ===")
-    # Bootstrap a panda id token
-    _ = get_panda_token()
-    # Update process environment with configuration models
-    os.environ |= config.panda.model_dump(by_alias=True, exclude_none=True)
+    if Features.ENABLE_PANDA in config.features.enabled:
+        from .common.panda import get_panda_token
+
+        # Bootstrap a panda id token
+        _ = get_panda_token()
+        # Update process environment with configuration models
+        os.environ |= config.panda.model_dump(by_alias=True, exclude_none=True)
     # TODO add the "launcher" config details to the environ
     os.environ |= config.htcondor.model_dump(by_alias=True, exclude_none=True)
     app.state.tasks = set()
