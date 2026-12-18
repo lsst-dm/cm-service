@@ -31,27 +31,27 @@ The Kafka consumer places messages as they are received onto a "receive queue",
 which is an `anyio` memory object stream.
 """
 
-from contextlib import AsyncExitStack
-from types import TracebackType
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Self
 
 import anyio
-from anyio import to_thread
 from anyio.lowlevel import checkpoint
+from anyio.to_thread import run_sync
 from confluent_kafka import Consumer, KafkaError, Message, TopicPartition
 
+from ...triggers.dispatchers.kafka import KafkaDispatcher
 from ..logging import LOGGER
 from .settings import consumer_settings, kafka_settings
 
 if TYPE_CHECKING:
-    from anyio.abc._tasks import TaskGroup
     from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
     from fastapi import FastAPI
 
 logger = LOGGER.bind(module=__name__)
 
 
-class CMConsumer(Consumer):
+class CMConsumer(anyio.AsyncContextManagerMixin, Consumer):
     """Campaign Management Kafka consumer.
 
     This consumer implements an asynchronous consumer based on the
@@ -92,13 +92,12 @@ class CMConsumer(Consumer):
 
     app: FastAPI | None
     assigned: anyio.Event
+    dispatcher: KafkaDispatcher | None
     sentinel: anyio.Event
     topics: list[str] | None
     poll_wait: float
-    _exit_stack: AsyncExitStack
     _receive_stream: MemoryObjectReceiveStream[Message]
     _send_stream: MemoryObjectSendStream[Message]
-    _task_group: TaskGroup | None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize a new instance of a consumer."""
@@ -107,9 +106,8 @@ class CMConsumer(Consumer):
             self.sentinel = kwargs.pop("sentinel")
         else:
             self.sentinel = anyio.Event()
+        self.dispatcher = kwargs.pop("dispatcher", None)
         self.app: FastAPI | None = kwargs.pop("app", None)
-        self._exit_stack = AsyncExitStack()
-        self._task_group = None
         _consumer_settings = consumer_settings.model_copy(update=kwargs)
         _kafka_settings = kafka_settings.model_copy(update=kwargs)
         super().__init__(
@@ -124,61 +122,57 @@ class CMConsumer(Consumer):
             _consumer_settings.max_send_queue_size
         )
 
-    async def __aenter__(self) -> Self:
-        """Allows use of the consumer as an async context manager.
+    @asynccontextmanager
+    async def __asynccontextmanager__(self) -> AsyncGenerator[Self]:
+        """Allow use of the consumer as an async context manager.
 
         When the context is entered, the consumer subscribes to its list of
-        topics and waits for assignment.
+        topics, waits for assignment, and starts the consumer and dispatch
+        tasks. When the context is exited, the shutdown sentinel is set, the
+        tasks are allowed to finish, and the consumer is closed.
         """
         if self.topics is None:
             raise RuntimeError("Consumer must be assigned topics")
 
-        self.subscribe(self.topics, on_assign=self.on_assign, on_revoke=self.on_revoke, on_lost=self.on_lost)
-        while not self.assigned.is_set():
-            message = await to_thread.run_sync(self.poll, self.poll_wait)
-            if message is None:
-                await checkpoint()
-                continue
-            if (kafka_error := message.error()) is not None:
-                match kafka_error.code():
-                    case KafkaError.UNKNOWN_TOPIC_OR_PART:
-                        # If the topic has not been created yet, it may
-                        # become eventually consistent, or we could be
-                        # trying to subscribe to the wrong topic and
-                        # this will never resolve.
-                        # TODO this is probably fatal in real life
-                        logger.warning("Kafka consumer reports unknown topic-partition", topics=self.topics)
-                        await checkpoint()
-                        continue
-                    case _ as e:
-                        msg = f"Kafka consumer failed to subscribe: {e}"
-                        raise RuntimeError(msg)
-            else:
-                await self._send_stream.send(message)
-
-        await self._exit_stack.__aenter__()
         try:
-            self._task_group = await self._exit_stack.enter_async_context(anyio.create_task_group())
-            self._task_group.start_soon(self.consume_loop, self._send_stream)
-            self._task_group.start_soon(self.message_dispatch, self._receive_stream)
-            logger.info("Started consumer and handler tasks")
-            return self
-        except Exception:
-            await self._exit_stack.aclose()
-            raise
+            self.subscribe(
+                self.topics, on_assign=self.on_assign, on_revoke=self.on_revoke, on_lost=self.on_lost
+            )
+            while not self.assigned.is_set():
+                message = await run_sync(self.poll, self.poll_wait)
+                if message is None:
+                    await checkpoint()
+                    continue
+                if (kafka_error := message.error()) is not None:
+                    match kafka_error.code():
+                        case KafkaError.UNKNOWN_TOPIC_OR_PART:
+                            # If the topic has not been created yet, it may
+                            # become eventually consistent, or we could be
+                            # trying to subscribe to the wrong topic and
+                            # this will never resolve.
+                            # TODO this is probably fatal in real life
+                            logger.warning(
+                                "Kafka consumer reports unknown topic-partition", topics=self.topics
+                            )
+                            await checkpoint()
+                            continue
+                        case _ as e:
+                            msg = f"Kafka consumer failed to subscribe: {e}"
+                            raise RuntimeError(msg)
+                else:
+                    await self._send_stream.send(message)
 
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        """Exit the async context manager. Set the shutdown sentinel if it is
-        not set and close the consumer.
-        """
-        self.sentinel.set()
-        await self._exit_stack.__aexit__(exc_type, exc_val, exc_tb)
-        await to_thread.run_sync(self.close)
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(self.consume_loop, self._send_stream)
+                tg.start_soon(self.message_dispatch, self._receive_stream)
+                logger.info("Started consumer and handler tasks")
+                try:
+                    yield self
+                finally:
+                    # Stop the poll loop so the task group can drain and exit
+                    self.sentinel.set()
+        finally:
+            await run_sync(self.close)
 
     async def task(self) -> None:
         """A coro that is meant to be used with `asyncio.create_task` to
@@ -196,7 +190,7 @@ class CMConsumer(Consumer):
         """
         async with stream:
             while not self.sentinel.is_set():
-                message = await to_thread.run_sync(self.poll, self.poll_wait)
+                message = await run_sync(self.poll, self.poll_wait)
                 if message is None:
                     await checkpoint()
                 elif kafka_error := message.error():
@@ -216,9 +210,48 @@ class CMConsumer(Consumer):
         """
         async with stream:
             async for message in stream:
-                match message.topic():
+                _topic = message.topic()
+                _partition = message.partition()
+                _offset = message.offset()
+                if TYPE_CHECKING:
+                    assert _topic is not None
+                    assert _partition is not None
+                    assert _offset is not None
+
+                if self.dispatcher is None:
+                    await self.default_handler(message)
+                    continue
+                message_context = await self.dispatcher.dispatch(message=message)
+                match message_context.error:
+                    case None:
+                        pass
+                    case TimeoutError():
+                        logger.error(
+                            "Consumer failed to dispatch message within timeout, committing it anyway",
+                            topic=_topic,
+                            partition=_partition,
+                            offset=_offset,
+                            error=repr(message_context.error),
+                        )
+                        # TODO A timed-out message may have been partially
+                        # processed, as the timeout can expire during any phase
+                        # of the handler. For now we'll commit it and move on
+                        # but as it is different to a mishandled message this
+                        # case should be fleshed out with a rewind function or
+                        # similar.
                     case _:
-                        await self.default_handler(message)
+                        # TODO A mishandled message can be retried or delivered
+                        # to a DLQ. Until then, the message is committed anyway
+                        # so it cannot become a poison pill that blocks the
+                        # consumer.
+                        logger.error(
+                            "Consumer failed to dispatch message, committing it anyway",
+                            topic=_topic,
+                            partition=_partition,
+                            offset=_offset,
+                            error=repr(message_context.error),
+                        )
+                self.commit(message=message, asynchronous=True)
 
     async def default_handler(self, message: Message) -> None:
         """Default message handler commits message without any particular
